@@ -16,10 +16,7 @@ const { service } = Astro.props;
 const { Content } = await render(service);
 ---
 
-<Layout
-  title={service.data.title + ' | Vehicle Transport Australia'}
-  description={service.data.description}
->
+<Layout title={service.data.title} description={service.data.description}>
   <!-- Hero -->
   <section class="bg-slate-900 py-16 md:py-24 text-center relative overflow-hidden">
     <div class="absolute inset-0 bg-brand-orange-500/5 opacity-20"></div>

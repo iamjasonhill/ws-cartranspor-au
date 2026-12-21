@@ -37,4 +37,4 @@ We have secure depots in:
 
 This service is perfect if you live near a major city and want to save money. If
 you are in a remote area or have a non-running vehicle, please check our
-[Door to Door](/services/door-to-door) options.
+[Door to Door](/services/door-to-door/) options.

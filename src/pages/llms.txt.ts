@@ -25,6 +25,7 @@ Quote system: https://quoting.cartransport.au/
 
 ## Agent/API Resources
 - [Markdown summary](https://cartransport.au/index.md): Agent-readable markdown summary of the marketing site and quote actions.
+- [API catalog](https://cartransport.au/.well-known/api-catalog): RFC 9727 Linkset catalog of Cartransport quote APIs and agent discovery resources.
 - [AI catalog](https://cartransport.au/.well-known/ai-catalog.json): Machine-readable catalog of public agent resources.
 - [Agent skills index](https://cartransport.au/.well-known/agent-skills/index.json): Machine-readable skill discovery index.
 - [OpenAPI alias](https://cartransport.au/openapi.json): Marketing-domain alias for the canonical quote OpenAPI schema.

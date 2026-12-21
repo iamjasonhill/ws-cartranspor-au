@@ -1,6 +1,11 @@
 ---
+import { site } from '../../config/site';
 const brand = 'Cartransport';
+const title = `${brand} Agent/API Examples`;
+const description =
+  'Example customer-consented API request payloads for Cartransport household quotes and callbacks, plus the official vehicle quote form handoff.';
 const canonical = 'https://cartransport.au/agents/examples/';
+const ogImage = 'https://cartransport.au/android-chrome-512x512.png';
 const breadcrumbItems = [
   { name: 'Home', url: 'https://cartransport.au/' },
   { name: 'Agents', url: 'https://cartransport.au/agents/' },
@@ -19,16 +24,22 @@ const breadcrumbSchema = {
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en-AU">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{brand} Agent/API Examples</title>
-    <meta
-      name="description"
-      content={`Example customer-consented API requests for Cartransport quote agents.`}
-    />
+    <title>{title}</title>
+    <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
+    <link rel="api-catalog" type="application/linkset+json" href="/.well-known/api-catalog" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:locale" content="en_AU" />
+    <meta property="og:site_name" content={site.name} />
+    <meta name="twitter:card" content="summary_large_image" />
     <script type="application/ld+json" set:html={JSON.stringify(breadcrumbSchema)} />
     <style>
       body {

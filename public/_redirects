@@ -1,0 +1,20 @@
+# Ported faithfully from netlify.toml (17 redirect rules) for Cloudflare Pages.
+# Note: /contact and /contact/ have a static fallback page in dist/contact/index.html;
+# functions/_middleware.ts enforces those (and all force=true rules) before static assets.
+/.well-known/ai-plugin.json https://quoting.cartransport.au/.well-known/ai-plugin.json 301
+/quote-capability.json https://quoting.cartransport.au/quote-capability.json 301
+/.well-known/openapi.json https://quoting.cartransport.au/.well-known/openapi.json 301
+/openapi.json https://quoting.cartransport.au/openapi.json 301
+/interstate-car-transport-with-personal-items /services/interstate/ 301
+/interstate-car-transport-with-personal-items/ /services/interstate/ 301
+/interstate-car-transport-with-personal-items/* /services/interstate/ 301
+/sitemap_index.xml /sitemap-index.xml 301
+/sitemap.xml /sitemap-index.xml 301
+/contact https://quoting.cartransport.au/contact 301
+/contact/ https://quoting.cartransport.au/contact 301
+/contact-us https://quoting.cartransport.au/contact 301
+/contact-us/ https://quoting.cartransport.au/contact 301
+/contact-page https://quoting.cartransport.au/contact 301
+/contact-page/ https://quoting.cartransport.au/contact 301
+/contact-au https://quoting.cartransport.au/contact 301
+/contact-au/ https://quoting.cartransport.au/contact 301

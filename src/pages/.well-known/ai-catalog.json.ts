@@ -29,6 +29,12 @@ export const GET: APIRoute = () => {
         url: 'https://cartransport.au/index.md',
       },
       {
+        identifier: 'urn:air:cartransport.au:api-catalog',
+        displayName: 'Cartransport RFC 9727 API Catalog',
+        type: 'application/linkset+json',
+        url: 'https://cartransport.au/.well-known/api-catalog',
+      },
+      {
         identifier: 'urn:air:cartransport.au:agent-skills:index',
         displayName: 'Cartransport Agent Skills Index',
         type: 'application/json',

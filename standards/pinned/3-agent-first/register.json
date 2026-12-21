@@ -1,0 +1,186 @@
+{
+  "layer": "3-agent-first",
+  "version": "0.4.1",
+  "checks": [
+    {
+      "id": "AGENT-01",
+      "name": "llms-txt-present",
+      "applies_to": ["astro-fleet", "directories"],
+      "guards": "Ensures /llms.txt exists, returns HTTP 200, and provides a plain-text/Markdown curated site index (required H1 + H2-grouped [name](url): description links; optional llms-full.txt) for AI agents (low-cost Astro build hygiene only; not an AI search ranking lever).",
+      "source": "D-20261220-008 / N-2026-1201-008 / Gemini Catalogue §3.3",
+      "how_tested": "Automated HTTP GET /llms.txt check for status 200 and non-empty text/plain or text/markdown content.",
+      "runnable": "3-agent-first/check-agent-first.mjs",
+      "verified": "2026-12-20 — Google Search Central / John Mueller: llms.txt is ignored by Google Search and compared to meta keywords; no major LLM provider commits to reading it in crawler docs."
+    },
+    {
+      "id": "AGENT-02",
+      "name": "structured-data-jsonld",
+      "applies_to": ["astro-fleet", "directories"],
+      "guards": "Ensures valid application/ld+json structured data (Schema.org v30.1 / JSON-LD 1.1) is embedded in public HTML for AI discovery and citation. Lead-gen sites emit MovingCompany, Organization, Service, Offer (ISO 8601 dates, numeric prices + priceCurrency: \"AUD\"), AreaServed, WebSite, BreadcrumbList; directories emit Campground, TouristAttraction, Place, PostalAddress, GeoCoordinates, ItemList, CollectionPage (genuine third-party Review/AggregateRating eligible for Google snippets, whereas self-serving own-business Review/AggregateRating is ineligible). Include Agent-First action types where applicable (PotentialAction, SearchAction, ReserveAction). Drop retired HowTo; keep FAQPage only where it mirrors real visible Q&A for agent/LLM clarity — never to chase Google rich results.",
+      "source": "N-2026-1201-008 / N-2026-1219-142 (Portal Build Standard C) / Gemini Catalogue §2.1, §3.7",
+      "how_tested": "Automated parse of all <script type=\"application/ld+json\"> blocks on the target URL + dual validation via Schema Markup Validator and Google Rich Results Test.",
+      "runnable": "3-agent-first/check-agent-first.mjs",
+      "verified": "2026-12-20 — Google Search Central: Google completely removed FAQPage rich results globally on 7 May 2026 (GSC/Rich Results Test/docs removed June 2026; API terminated Aug 2026)."
+    },
+    {
+      "id": "AGENT-03",
+      "name": "robots-and-sitemap-discoverable",
+      "applies_to": ["astro-fleet", "directories", "laravel-api"],
+      "guards": "Ensures /robots.txt (RFC 9309) is reachable, declares at least one Sitemap URL (Sitemaps v0.9) on public sites, and explicitly separates AI search/retrieval bots (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User, Googlebot, Applebot) from model-training tokens (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot, Meta-ExternalAgent). Ensure WAF/CDN rules do not return 403 to verified vendor IP ranges.",
+      "source": "N-2026-1201-008 / N-2026-1219-142 / Gemini Catalogue §2.5, §2.6, §3.5",
+      "how_tested": "Automated HTTP GET /robots.txt check in 3-agent-first/check-agent-first.mjs (status 200, Sitemap: directive, and AI search bots not Disallow: /) + curl/WAF log check.",
+      "runnable": "3-agent-first/check-agent-first.mjs"
+    },
+    {
+      "id": "AGENT-04",
+      "name": "api-first-and-static-html",
+      "applies_to": ["astro-fleet", "directories"],
+      "guards": "Ensures core facts, prices, and alerts render in plain static HTML (not client-only JS/canvas) and machine-readable endpoints are exposed.",
+      "source": "N-2026-1127-006 (agent-first-contract.md) / D-20261220-008",
+      "how_tested": "Automated check that HTML body contains substantial static text (>500 chars) without requiring JS hydration.",
+      "runnable": "3-agent-first/check-agent-first.mjs"
+    },
+    {
+      "id": "AGENT-05",
+      "name": "mcp-stateless-streamable-http",
+      "applies_to": ["directories", "laravel-api"],
+      "guards": "Exposes Laravel quote/availability/booking & directory search as stateless Streamable HTTP MCP servers (POST /mcp, JSON-RPC 2.0, JSON Schema 2020-12). Authenticated remote servers use OAuth 2.1 + PKCE + RFC 9728 Protected Resource Metadata; public servers publish to registry.modelcontextprotocol.io verified via /.well-known/mcp-registry-auth.",
+      "source": "Gemini Catalogue §3.1 (Model Context Protocol)",
+      "how_tested": "curl tests against POST /mcp (tools/list, tools/call); JSON Schema 2020-12 validation; Redocly CLI introspect-mcp --check; MCP Registry domain auth check.",
+      "runnable": null,
+      "verified": "2026-12-20 — modelcontextprotocol.io / aaif.io / linuxfoundation.org: Donated by Anthropic to the Agentic AI Foundation (AAIF) under the Linux Foundation; latest major spec revision is 2026-07-28 (stateless Streamable HTTP core, Mcp-Method/Mcp-Name headers; 2025-11-25 prior baseline)."
+    },
+    {
+      "id": "AGENT-06",
+      "name": "markdown-for-agents",
+      "applies_to": ["astro-fleet", "directories"],
+      "guards": "Returns clean Markdown (Content-Type: text/markdown; Vary: Accept; x-markdown-tokens header) with YAML frontmatter and Schema.org JSON-LD preserved in a fenced code block when clients send Accept: text/markdown, via Cloudflare Agent Readiness or static Astro .md twins.",
+      "source": "Gemini Catalogue §3.2 (Cloudflare Markdown for Agents)",
+      "how_tested": "Automated check in 3-agent-first/check-agent-first.mjs sending Accept: text/markdown and asserting content-type: text/markdown and vary: accept (plus x-markdown-tokens where supported).",
+      "runnable": "3-agent-first/check-agent-first.mjs"
+    },
+    {
+      "id": "AGENT-07",
+      "name": "openapi-and-json-schema",
+      "applies_to": ["laravel-api"],
+      "guards": "Maintains OpenAPI 3.1/3.2 + JSON Schema Draft 2020-12 as the single source of truth for the Laravel API.",
+      "source": "Gemini Catalogue §3.4 (OpenAPI 3.2 / JSON Schema 2020-12)",
+      "how_tested": "npx @redocly/cli lint openapi.yaml + score in PR CI.",
+      "runnable": null
+    },
+    {
+      "id": "AGENT-08",
+      "name": "rfc-9727-api-catalog",
+      "applies_to": ["astro-fleet", "directories", "laravel-api"],
+      "guards": "Publishes an RFC 9264 Linkset JSON document at /.well-known/api-catalog on the Laravel API domain AND across the 24 Astro domains pointing back to the shared quote/directory APIs, OpenAPI, MCP, docs, and status endpoints, including the RFC 9727 Link header.",
+      "source": "Gemini Catalogue §3.4 (IETF RFC 8615 / RFC 9727)",
+      "how_tested": "Automated check in 3-agent-first/check-agent-first.mjs against /.well-known/api-catalog asserting 200 OK, application/linkset+json, and valid Linkset JSON; verify Link header via curl -i.",
+      "runnable": "3-agent-first/check-agent-first.mjs",
+      "verified": "2026-12-20 — datatracker.ietf.org / rfc-editor.org: RFC 9727 (Standards Track, June 2025) specifies /.well-known/api-catalog returning application/linkset+json (RFC 9264) with service-desc, service-doc, service-meta, status, and api-catalog link relations."
+    },
+    {
+      "id": "AGENT-09",
+      "name": "cloudflare-content-signal",
+      "applies_to": ["astro-fleet", "directories"],
+      "guards": "Explicitly sets Content-Signal in robots.txt (search=yes, ai-input=yes, ai-train=yes|no, use=reference) on Cloudflare zones rather than relying on Cloudflare's restrictive default.",
+      "source": "Gemini Catalogue §3.5 (Cloudflare Content-Signal)",
+      "how_tested": "Automated check in 3-agent-first/check-agent-first.mjs verifying Content-Signal declares search=yes and ai-input=yes + Cloudflare Bot Analytics.",
+      "runnable": "3-agent-first/check-agent-first.mjs",
+      "verified": "2026-12-20 — developers.cloudflare.com (Managed robots.txt / Content Signals Policy): Cloudflare's default managed block sets search=yes, ai-train=no and leaves ai-input unassigned/omitted unless explicitly overridden."
+    },
+    {
+      "id": "AGENT-10",
+      "name": "web-bot-auth-rfc9421",
+      "applies_to": ["astro-fleet", "directories", "laravel-api"],
+      "guards": "Enables verified Signed Agent allow-rules (RFC 9421 + Signature-Agent) at WAF/CDN so legitimate user-directed AI agents bypass CAPTCHAs and 403s.",
+      "source": "Gemini Catalogue §3.5 (IETF RFC 9421 / Web Bot Auth)",
+      "how_tested": "Cloudflare Bot/Radar logs for Signed Agent verification.",
+      "runnable": null
+    },
+    {
+      "id": "AGENT-11",
+      "name": "agents-md-in-repos",
+      "applies_to": ["astro-fleet", "directories", "laravel-api"],
+      "guards": "Maintains a repo-root AGENTS.md (Linux Foundation AAIF) in all Astro, directory-engine, and Laravel Git repos documenting build, test, lint, and architecture rules.",
+      "source": "Gemini Catalogue §3.8 (AGENTS.md)",
+      "how_tested": "Check for AGENTS.md at repo root in CI/PRs.",
+      "runnable": null
+    }
+  ],
+  "watch": [
+    {
+      "id": "arazzo-110",
+      "name": "Arazzo Specification v1.1.0",
+      "revisit_trigger": "After OpenAPI + MCP are live, if agents mis-sequence multi-step Laravel flows.",
+      "source": "Gemini Catalogue §3.4"
+    },
+    {
+      "id": "ietf-aipref",
+      "name": "IETF aipref (Content-Usage)",
+      "revisit_trigger": "Once draft-ietf-aipref-* publishes as an RFC (migrate Content-Signal to aipref).",
+      "source": "Gemini Catalogue §3.5"
+    },
+    {
+      "id": "webmcp",
+      "name": "WebMCP (navigator.modelContext)",
+      "revisit_trigger": "When Chrome-only origin trial expands to Firefox/Safari.",
+      "source": "Gemini Catalogue §3.6"
+    },
+    {
+      "id": "a2a-v1",
+      "name": "A2A v1.0.0 & /.well-known/agent-card.json",
+      "revisit_trigger": "When B2B relocation broker / partner demand materialises.",
+      "source": "Gemini Catalogue §3.6"
+    },
+    {
+      "id": "nlweb",
+      "name": "NLWeb (Natural Language Web)",
+      "revisit_trigger": "When Cloudflare NLWeb matures; clean Schema.org + RSS now keeps the door open.",
+      "source": "Gemini Catalogue §3.6"
+    },
+    {
+      "id": "ucp-and-ap2",
+      "name": "UCP (Google/Shopify) & AP2 (FIDO Alliance)",
+      "revisit_trigger": "When AU PayID/NPP push bank-transfer support lands.",
+      "source": "Gemini Catalogue §3.8"
+    }
+  ],
+  "rejected": [
+    {
+      "id": "w3c-tdmrep",
+      "name": "W3C TDMRep (tdmrep.json)",
+      "reason": "Designed for EU copyright opt-out scraping restrictions; opposite of our AU agent-first goal.",
+      "source": "Gemini Catalogue §3.5"
+    },
+    {
+      "id": "ai-txt-spawning",
+      "name": "ai.txt (Spawning)",
+      "reason": "Ignored by OpenAI/Anthropic/Google; misaligned with open lead-generation discovery.",
+      "source": "Gemini Catalogue §3.5"
+    },
+    {
+      "id": "rsl-10",
+      "name": "RSL 1.0 (Really Simple Licensing)",
+      "reason": "Targets large publishers monetising crawl licenses; misaligned with open lead-generation discovery.",
+      "source": "Gemini Catalogue §3.5"
+    },
+    {
+      "id": "acp-openai-stripe",
+      "name": "ACP (OpenAI/Stripe Agentic Commerce Protocol)",
+      "reason": "Retail SKU feeds + Stripe card checkout; misaligned with custom moving/car-transport quotes paid by bank transfer only.",
+      "source": "Gemini Catalogue §3.8"
+    },
+    {
+      "id": "ai-plugin-json",
+      "name": "Legacy /.well-known/ai-plugin.json",
+      "reason": "Deprecated/sunset with ChatGPT Plugins; superseded by MCP + RFC 9727 api-catalog + OpenAPI 3.2.",
+      "source": "Gemini Catalogue §3.8"
+    },
+    {
+      "id": "agents-txt",
+      "name": "Ad-hoc agents.txt",
+      "reason": "No credible standalone agents.txt standard with meaningful industry adoption exists.",
+      "source": "Gemini Catalogue §3.8"
+    }
+  ]
+}

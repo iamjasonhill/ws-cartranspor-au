@@ -16,11 +16,11 @@ import { site } from '../config/site';
 const {
   title,
   description: descriptionProp,
-  image = import.meta.env.PUBLIC_SITE_IMAGE || '',
+  image = import.meta.env.PUBLIC_SITE_IMAGE || '/android-chrome-512x512.png',
   type = 'website',
   canonical = Astro.url.href,
   noindex = false,
-  lang = 'en',
+  lang = 'en-AU',
 } = Astro.props;
 
 const envSiteName = import.meta.env.PUBLIC_SITE_NAME;
@@ -44,6 +44,7 @@ const pageTitle = title ? `${title} | ${siteName}` : siteName;
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="sitemap" href="/sitemap-index.xml" />
+    <link rel="api-catalog" type="application/linkset+json" href="/.well-known/api-catalog" />
     <link
       rel="alternate"
       type="application/rss+xml"
@@ -64,14 +65,11 @@ const pageTitle = title ? `${title} | ${siteName}` : siteName;
     <meta property="og:title" content={pageTitle} />
     <meta property="og:description" content={description} />
     {image && <meta property="og:image" content={new URL(image, Astro.url)} />}
+    <meta property="og:locale" content="en_AU" />
     <meta property="og:site_name" content={siteName} />
 
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:url" content={canonical} />
-    <meta name="twitter:title" content={pageTitle} />
-    <meta name="twitter:description" content={description} />
-    {image && <meta name="twitter:image" content={new URL(image, Astro.url)} />}
 
     <Analytics />
     <LeadAttribution siteKey={site.analytics.siteKey} trackedLinks={site.analytics.trackedLinks} />

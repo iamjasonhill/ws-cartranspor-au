@@ -1,6 +1,6 @@
 ---
 title: 'Commercial & Fleet Transport'
-description: 'Scalable vehicle logistics solutions for dealerships, auction houses, and corporate fleets.'
+description: 'Scalable commercial and fleet vehicle transport across Australia for dealerships, auction houses, rental companies, and corporate moves.'
 icon: '🏢'
 heroImage: '/images/commercial-fleet.jpg'
 ---

@@ -93,11 +93,32 @@
         },
         {
           "key": "Link",
-          "value": "</agents/>; rel=\"help\"; type=\"text/html\"; title=\"Cartransport Agent/API documentation\", </index.md>; rel=\"alternate\"; type=\"text/markdown\"; title=\"Markdown homepage summary\", </llms.txt>; rel=\"alternate\"; type=\"text/plain\"; title=\"LLMs guidance\", </.well-known/llms.txt>; rel=\"alternate\"; type=\"text/plain\"; title=\"Well-known LLMs guidance\", </.well-known/ai-catalog.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Marketing site AI catalog\", </.well-known/agent-skills/index.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Agent skills discovery index\", </bossman-site-manifest.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Bossman site manifest\", </quote-capability.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Quote capability manifest\", </.well-known/ai-plugin.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Quote AI plugin compatibility manifest\", </openapi.json>; rel=\"service-desc\"; type=\"application/vnd.oai.openapi+json\"; title=\"Quote OpenAPI description\""
+          "value": "</.well-known/api-catalog>; rel=\"api-catalog\"; type=\"application/linkset+json\", </agents/>; rel=\"help\"; type=\"text/html\"; title=\"Cartransport Agent/API documentation\", </index.md>; rel=\"alternate\"; type=\"text/markdown\"; title=\"Markdown homepage summary\", </llms.txt>; rel=\"alternate\"; type=\"text/plain\"; title=\"LLMs guidance\", </.well-known/llms.txt>; rel=\"alternate\"; type=\"text/plain\"; title=\"Well-known LLMs guidance\", </.well-known/ai-catalog.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Marketing site AI catalog\", </.well-known/agent-skills/index.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Agent skills discovery index\", </bossman-site-manifest.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Bossman site manifest\", </quote-capability.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Quote capability manifest\", </.well-known/ai-plugin.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Quote AI plugin compatibility manifest\", </openapi.json>; rel=\"service-desc\"; type=\"application/vnd.oai.openapi+json\"; title=\"Quote OpenAPI description\""
         },
         {
           "key": "Vary",
           "value": "Accept"
+        }
+      ]
+    },
+    {
+      "source": "/.well-known/api-catalog(.json)?",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/linkset+json; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=300"
+        },
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Link",
+          "value": "</.well-known/api-catalog>; rel=\"api-catalog\"; type=\"application/linkset+json\""
         }
       ]
     },
@@ -110,6 +131,5 @@
         }
       ]
     }
-  ],
-  "trailingSlash": true
+  ]
 }

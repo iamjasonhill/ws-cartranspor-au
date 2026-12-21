@@ -2,6 +2,13 @@
   "name": "cartransport-au",
   "type": "module",
   "version": "0.0.1",
+  "standards": {
+    "repo": "iamjasonhill/standards",
+    "version": "0.4.1",
+    "tag": "v0.4.1",
+    "commit": "a96d0e6bbbb4b276660f5ae04c50b639fce559c8",
+    "target": "astro-fleet"
+  },
   "engines": {
     "node": ">=22.23.4"
   },
@@ -18,11 +25,13 @@
     "bossman:receipt": "node scripts/build-bossman-change-receipt.mjs --output=dist",
     "test:bossman-receipt": "node --test scripts/build-bossman-change-receipt.test.mjs",
     "dev": "astro dev",
-    "build": "astro build && node scripts/check-css-integrity.mjs && node scripts/check-contact-routing.mjs --dist && npm run check:rendered-headings && node scripts/build-bossman-change-receipt.mjs --output=dist",
+    "build": "astro build && node scripts/check-css-integrity.mjs && node scripts/check-contact-routing.mjs --dist && npm run check:rendered-headings && npm run standards:check && node scripts/build-bossman-change-receipt.mjs --output=dist",
     "preview": "astro preview",
     "astro": "astro",
     "check": "astro check",
-    "check:contract": "node ./scripts/check-contract.mjs && node scripts/check-agent-discovery.mjs && node scripts/check-lead-intent-contract.mjs && node scripts/check-contact-routing.mjs",
+    "standards:verify": "node scripts/sync-standards.mjs --verify",
+    "standards:check": "node scripts/check-standards.mjs",
+    "check:contract": "node ./scripts/check-contract.mjs && node scripts/check-agent-discovery.mjs && node scripts/check-lead-intent-contract.mjs && node scripts/check-contact-routing.mjs && npm run standards:verify",
     "check:contact-routing": "node scripts/check-contact-routing.mjs",
     "check:seo": "node scripts/check-seo.mjs && node scripts/check-homepage-h1.mjs && npm run check:rendered-headings",
     "check:homepage-h1": "node scripts/check-homepage-h1.mjs",

@@ -25,7 +25,7 @@ const posts = (await getCollection('posts')).sort(
       {
         posts.map((post) => (
           <a
-            href={`/${post.id}`}
+            href={`/${post.id}/`}
             class="group bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden hover:shadow-xl hover:-translate-y-1 transition-all duration-300"
           >
             <div class="p-8">

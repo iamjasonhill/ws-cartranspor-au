@@ -3,7 +3,9 @@ import LeadAttribution from '../components/analytics/LeadAttribution.astro';
 import { site } from '../config/site';
 const title = 'Cartransport Agent/API';
 const description =
-  'Cartransport publishes agent-readable discovery resources for customer-authorised household moving quotes, vehicle transport quotes, callbacks, and quote API documentation.';
+  'Agent-readable discovery resources for Cartransport, covering customer-authorised household and vehicle quotes, callbacks, and quote API schemas.';
+const canonical = 'https://cartransport.au/agents/';
+const ogImage = 'https://cartransport.au/android-chrome-512x512.png';
 const breadcrumbItems = [
   { name: 'Home', url: 'https://cartransport.au/' },
   { name: 'Agents', url: 'https://cartransport.au/agents/' },
@@ -21,13 +23,22 @@ const breadcrumbSchema = {
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en-AU">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{title}</title>
     <meta name="description" content={description} />
-    <link rel="canonical" href={Astro.url.href} />
+    <link rel="canonical" href={canonical} />
+    <link rel="api-catalog" type="application/linkset+json" href="/.well-known/api-catalog" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:locale" content="en_AU" />
+    <meta property="og:site_name" content={site.name} />
+    <meta name="twitter:card" content="summary_large_image" />
     <script type="application/ld+json" set:html={JSON.stringify(breadcrumbSchema)} />
     <style>
       :root {
@@ -133,9 +144,11 @@ const breadcrumbSchema = {
       </div>
       <h2>Machine-Readable Resources</h2>
       <ul>
+        <li><a href="/agents/examples/">Agent/API request examples</a></li>
         <li><a href="/llms.txt">LLM guidance</a></li>
         <li><a href="/.well-known/llms.txt">Well-known LLM guidance</a></li>
         <li><a href="/index.md">Markdown site summary</a></li>
+        <li><a href="/.well-known/api-catalog.json">API catalog (RFC 9727 Linkset)</a></li>
         <li><a href="/.well-known/ai-catalog.json">Marketing site AI catalog</a></li>
         <li><a href="/.well-known/agent-skills/index.json">Agent skills index</a></li>
         <li><a href="/openapi.json">Quote OpenAPI alias</a></li>

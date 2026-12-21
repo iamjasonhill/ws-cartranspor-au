@@ -31,7 +31,15 @@ const description =
   (envDescription && envDescription !== 'Your site description'
     ? envDescription
     : site.description);
-const pageTitle = title ? `${title} | ${siteName}` : siteName;
+const normalizedTitle = title?.trim();
+const hasSiteName = normalizedTitle
+  ? normalizedTitle.toLowerCase().includes(siteName.toLowerCase())
+  : false;
+const pageTitle = normalizedTitle
+  ? hasSiteName
+    ? normalizedTitle
+    : `${normalizedTitle} | ${siteName}`
+  : siteName;
 ---
 
 <!doctype html>

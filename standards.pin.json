@@ -6,10 +6,7 @@
   "tagObject": "fde7cff807e4baa82cd43491e51496df94b25b6d",
   "commit": "1c93163b412d9241489d1841ba7f8679292a3c0f",
   "target": "astro-fleet",
-  "layers": [
-    "2-pages",
-    "3-agent-first"
-  ],
+  "layers": ["2-pages", "3-agent-first"],
   "vendoredDir": "standards/pinned",
   "files": [
     {

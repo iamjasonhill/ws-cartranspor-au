@@ -10,10 +10,10 @@ import {
 } from './check-standards.mjs';
 import { loadPinnedStandards } from './lib/standards-loader.mjs';
 
-test('pinned standards v0.5.0 manifest and vendored SHA-256 digests load cleanly', () => {
+test('pinned standards v0.7.0 manifest and vendored SHA-256 digests load cleanly', () => {
   const loaded = loadPinnedStandards({ rootDir: process.cwd() });
-  assert.equal(loaded.pin.version, '0.5.0');
-  assert.equal(loaded.pin.commit, '1c93163b412d9241489d1841ba7f8679292a3c0f');
+  assert.equal(loaded.pin.version, '0.7.0');
+  assert.equal(loaded.pin.commit, '100375acc8a4bdd9b64d018eaf194258532cd3a5');
   assert.equal(loaded.sourceMode, 'vendored');
 });
 

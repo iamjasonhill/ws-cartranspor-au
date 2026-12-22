@@ -5,13 +5,36 @@
  * Usage: node 2-pages/check-site-crawl.mjs --url=https://example.com.au [--target=astro-fleet|directories] [--delay-ms=500] [--max-pages=0] [--timeout-ms=15000] [--json]
  */
 
+import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export const STANDARDS_VERSION = '0.5.0';
+export const STANDARDS_VERSION = '0.7.0';
 const VALID_TARGETS = new Set(['astro-fleet', 'directories']);
 const DEFAULT_TIMEOUT_MS = 15000;
+const MAX_SITEMAP_URLS = 50000;
+const MAX_SITEMAP_BYTES = 52428800; // 50 MiB (Sitemaps v0.9 limit)
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const NON_DEAD_4XX = new Set([401, 403, 405, 429]);
+const EXTERNAL_NON_DEAD_4XX = new Set([401, 403, 405, 406, 429]);
+const EXTERNAL_HEAD_RETRY_STATUSES = new Set([400, 403, 404, 405, 501]);
+const EXTERNAL_DEFINITIVE_DEAD_CODE_RE =
+  /^(?:ENOTFOUND|EAI_NONAME|NXDOMAIN|ECONNREFUSED|CERT_HAS_EXPIRED|DEPTH_ZERO_SELF_SIGNED_CERT|SELF_SIGNED_CERT_IN_CHAIN|ERR_TLS_CERT_ALTNAME_INVALID|UNABLE_TO_VERIFY_LEAF_SIGNATURE|ERR_SSL_)/i;
+const EXTERNAL_DEFINITIVE_DEAD_MSG_RE =
+  /\b(?:ENOTFOUND|EAI_NONAME|NXDOMAIN|ECONNREFUSED|tlsv1 alert|ssl alert|certificate has expired|unable to verify the first certificate|self[- ]signed certificate|hostname\/IP does not match)\b/i;
+const EXTERNAL_SKIP_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+const ROUTE_CONTAINER_PREFIX_RE = /^\/(?:routes|corridors|locations)\//i;
+const ROUTE_NON_CONTENT_PREFIX_RE =
+  /^\/(?:blog|news|articles?|faq|faqs|guides?|tips|privacy|privacy-policy|terms|terms-and-conditions|legal|contact|contact-us|about|about-us|404|thank-you|thanks|agents|explore)(?:\/|$)/i;
+const ROUTE_SUBINTENT_SUFFIX_RE =
+  /-(?:cost|costs|price|prices|pricing|rates|quote|quotes|guide|faq|faqs|tips|time|transit-time|distance|checklist|reviews?)$/i;
+const ROUTE_SERVICE_PREFIX_RE =
+  /^(removalists|backloading|car-transport|vehicle-transport|interstate-car-transport|interstate-removals|furniture-removals|moving|relocations|boat-transport|caravan-transport|motorcycle-transport)[-_]+(.+)$/i;
+const ROUTE_TITLE_CORRIDOR_RE =
+  /\b(?:from\s+)?([A-Za-z][A-Za-z\s'-]{1,35}?)\s+to\s+([A-Za-z][A-Za-z\s'-]{1,35}?)(?:\s*(?:\||[-–—:,]|removals?|removalists?|backloading|car\s+transport|moving|transport|freight|relocations?)|$)/i;
+const BREADCRUMB_SKIP_KEYS = new Set(['potentialAction']);
+const SITEMAP_ENTITY_RE = /&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi;
+const DEFAULT_EXTERNAL_USER_AGENT =
+  'Mozilla/5.0 (compatible; Bossman-Standards-Check/0.7.0; +https://bossman.again.com.au)';
 const PRICING_PATH_RE = /(?:^|[^a-z])(?:costs?|prices?|pricing|rates)(?=$|[^a-z])/i;
 const EDITORIAL_COST_PATH_RE =
   /(?:^|\/)(?:blog|news|articles?|faq|faqs|tips|how-to|what-affects|what-determines|why-|factors-affecting|understanding-)|(?:^|[-/])factors(?:[-/]|$)/i;
@@ -205,6 +228,110 @@ function isPriceContainerTag(open) {
   return false;
 }
 
+function isLeapYear(year) {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+function daysInMonth(year, month) {
+  if (month === 2) return isLeapYear(year) ? 29 : 28;
+  if ([4, 6, 9, 11].includes(month)) return 30;
+  return 31;
+}
+
+function isValidSitemapLastmod(raw) {
+  const val = String(raw || '').trim();
+  const m = val.match(
+    /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|[+-](\d{2}):(\d{2}))?)?$/,
+  );
+  if (!m) return false;
+  const year = Number.parseInt(m[1], 10);
+  const month = Number.parseInt(m[2], 10);
+  const day = Number.parseInt(m[3], 10);
+  if (month < 1 || month > 12) return false;
+  if (day < 1 || day > daysInMonth(year, month)) return false;
+  if (m[4] !== undefined) {
+    const hour = Number.parseInt(m[4], 10);
+    const minute = Number.parseInt(m[5], 10);
+    const second = Number.parseInt(m[6], 10);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) return false;
+    if (m[8] !== undefined) {
+      const tzHour = Number.parseInt(m[8], 10);
+      const tzMin = Number.parseInt(m[9], 10);
+      if (tzHour > 23 || tzMin > 59) return false;
+    }
+    if (Number.isNaN(Date.parse(val))) return false;
+  }
+  return true;
+}
+
+function stripHash(urlStr) {
+  try {
+    const u = new URL(urlStr);
+    u.hash = '';
+    return `${u.origin.toLowerCase()}${u.pathname}${u.search}`;
+  } catch {
+    return String(urlStr || '').trim().replace(/#.*$/, '');
+  }
+}
+
+function parseXRobotsDirectives(headers) {
+  const raw = getHeader(headers, 'x-robots-tag');
+  if (!raw) return [];
+  const out = [];
+  for (const seg of raw.split(',')) {
+    const trimmed = seg.trim();
+    if (!trimmed) continue;
+    const colonIdx = trimmed.indexOf(':');
+    if (colonIdx !== -1) {
+      const bot = trimmed.slice(0, colonIdx).trim().toLowerCase();
+      const rest = trimmed.slice(colonIdx + 1).trim().toLowerCase();
+      if (/^[a-z0-9_*-]+$/.test(bot) && rest) {
+        const directive = rest.split(/\s+/)[0].replace(/:.*/, '');
+        out.push({ bot, directive, raw: trimmed });
+        continue;
+      }
+    }
+    const directive = trimmed.toLowerCase().split(/\s+/)[0].replace(/:.*/, '');
+    out.push({ bot: null, directive, raw: trimmed });
+  }
+  return out;
+}
+
+function hasBlockingRobotsNoindex(cleanHtml, headers = {}) {
+  const xDirectives = parseXRobotsDirectives(headers);
+  if (
+    xDirectives.some(
+      (d) =>
+        (d.bot === null || d.bot === '*' || d.bot === 'googlebot') &&
+        (d.directive === 'noindex' || d.directive === 'none'),
+    )
+  ) {
+    return true;
+  }
+  const metas = extractStartTags(cleanHtml, 'meta').map((t) => t.attrs);
+  for (const m of metas) {
+    const name = (m.name || '').toLowerCase();
+    if (name !== 'robots' && name !== 'googlebot') continue;
+    const tokens = (m.content || '')
+      .toLowerCase()
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    if (tokens.includes('noindex') || tokens.includes('none')) return true;
+  }
+  return false;
+}
+
+function extractCanonicalFromCleanHtml(cleanHtml) {
+  for (const tag of extractStartTags(cleanHtml, 'link')) {
+    const relTokens = (tag.attrs.rel || '').toLowerCase().split(/\s+/).filter(Boolean);
+    if (relTokens.includes('canonical')) {
+      return decodeHtmlEntities(tag.attrs.href || '').trim();
+    }
+  }
+  return '';
+}
+
 function normalizeLinkGraphKey(urlStr) {
   try {
     const u = new URL(urlStr);
@@ -266,7 +393,402 @@ export function buildGateReport({
   };
 }
 
-export function extractPageCrawlSignals(html, pageUrl, originHost, { target = 'astro-fleet' } = {}) {
+function collectBreadcrumbSameOriginUrls(node, hits, inBreadcrumb = false) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const item of node) collectBreadcrumbSameOriginUrls(item, hits, inBreadcrumb);
+    return;
+  }
+  const types = Array.isArray(node['@type'])
+    ? node['@type'].map((t) => String(t).toLowerCase())
+    : typeof node['@type'] === 'string'
+      ? [node['@type'].toLowerCase()]
+      : [];
+  const isBreadcrumbNode = types.includes('breadcrumblist');
+  if (isBreadcrumbNode || inBreadcrumb) {
+    for (const key of ['item', 'url', '@id', 'id']) {
+      const val = node[key];
+      if (typeof val === 'string' && val.trim()) hits.push(val.trim());
+      else if (val && typeof val === 'object') {
+        if (typeof val['@id'] === 'string' && val['@id'].trim()) hits.push(val['@id'].trim());
+        if (typeof val.id === 'string' && val.id.trim()) hits.push(val.id.trim());
+        if (typeof val.url === 'string' && val.url.trim()) hits.push(val.url.trim());
+      }
+    }
+    if (Array.isArray(node.itemListElement)) {
+      for (const el of node.itemListElement) collectBreadcrumbSameOriginUrls(el, hits, true);
+    }
+    if (isBreadcrumbNode) return;
+  }
+  for (const [k, v] of Object.entries(node)) {
+    if (BREADCRUMB_SKIP_KEYS.has(k)) continue;
+    if (v && typeof v === 'object') collectBreadcrumbSameOriginUrls(v, hits, false);
+  }
+}
+
+function validateSitemapXmlWellFormed(rawXml) {
+  const xml = String(rawXml || '');
+  if (!xml.trim()) return { ok: false, error: 'empty sitemap XML body' };
+  const openComments = (xml.match(/<!--/g) || []).length;
+  const closeComments = (xml.match(/-->/g) || []).length;
+  if (openComments !== closeComments) {
+    return { ok: false, error: 'unclosed XML comment (<!-- without -->)' };
+  }
+  const openCdata = (xml.match(/<!\[CDATA\[/g) || []).length;
+  const closeCdata = (xml.match(/\]\]>/g) || []).length;
+  if (openCdata !== closeCdata) {
+    return { ok: false, error: 'unclosed CDATA section (<![CDATA[ without ]]>)' };
+  }
+  const stripped = xml
+    .replace(/<\?xml\b[\s\S]*?\?>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, ' ');
+  const withoutEntities = stripped.replace(SITEMAP_ENTITY_RE, '');
+  if (withoutEntities.includes('&')) {
+    return { ok: false, error: 'unescaped "&" character in sitemap XML' };
+  }
+  const stack = [];
+  let rootTag = null;
+  const tagRe = /<(\/?)([a-zA-Z_][\w:.-]*)(?:\s[^<>]*)?(\/?)>/g;
+  let lastIndex = 0;
+  let m;
+  while ((m = tagRe.exec(stripped)) !== null) {
+    const between = stripped.slice(lastIndex, m.index);
+    if (between.includes('<') || between.includes('>')) {
+      return { ok: false, error: 'malformed angle bracket in sitemap XML' };
+    }
+    lastIndex = tagRe.lastIndex;
+    const isClose = m[1] === '/';
+    const name = m[2];
+    const isSelfClose = m[3] === '/';
+    if (!isClose) {
+      if (!rootTag) rootTag = name;
+      if (!isSelfClose) stack.push(name);
+    } else {
+      if (stack.length === 0) {
+        return { ok: false, error: `unexpected closing tag </${name}>` };
+      }
+      const expected = stack.pop();
+      if (expected !== name) {
+        return { ok: false, error: `mismatched closing tag </${name}> (expected </${expected}>)` };
+      }
+    }
+  }
+  const trailing = stripped.slice(lastIndex);
+  if (trailing.includes('<') || trailing.includes('>')) {
+    return { ok: false, error: 'truncated or unclosed tag in sitemap XML' };
+  }
+  if (stack.length > 0) {
+    return { ok: false, error: `unclosed XML tag(s): ${stack.map((t) => `<${t}>`).join(', ')}` };
+  }
+  const rootBase = String(rootTag || '').split(':').pop().toLowerCase();
+  if (rootBase !== 'urlset' && rootBase !== 'sitemapindex') {
+    return { ok: false, error: `invalid root XML element <${rootTag || '(none)'}> (expected <urlset> or <sitemapindex>)` };
+  }
+  return { ok: true, error: null };
+}
+
+function slugifyPlace(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function normalizeCorridorToken(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/_/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function parseRouteIntent(rec) {
+  let pathname = '/';
+  try {
+    pathname = new URL(rec.url).pathname || '/';
+  } catch {
+    return null;
+  }
+  pathname = pathname.toLowerCase();
+  if (pathname === '/' || pathname === '') return null;
+  if (ROUTE_NON_CONTENT_PREFIX_RE.test(pathname)) return null;
+
+  const trimmed = pathname.replace(/\/+$/, '');
+  const slugKey = `slug:${trimmed.replace(/_/g, '-')}`;
+
+  let stripped = trimmed;
+  if (ROUTE_CONTAINER_PREFIX_RE.test(`${stripped}/`)) {
+    stripped = stripped.replace(ROUTE_CONTAINER_PREFIX_RE, '/');
+  }
+  const segs = stripped.replace(/^\//, '').split('/').filter(Boolean);
+  if (segs.length !== 1) return { slugKey, corridor: null, servicePrefix: null };
+
+  let rawSeg = segs[0];
+  if (ROUTE_SUBINTENT_SUFFIX_RE.test(rawSeg)) {
+    return { slugKey, corridor: null, servicePrefix: null };
+  }
+
+  let servicePrefix = null;
+  const svcMatch = rawSeg.match(ROUTE_SERVICE_PREFIX_RE);
+  if (svcMatch) {
+    servicePrefix = normalizeCorridorToken(svcMatch[1]);
+    rawSeg = svcMatch[2];
+  }
+
+  let from = null;
+  let to = null;
+  const mFromTo = rawSeg.match(/^from[-_]+(.+?)[-_]+to[-_]+(.+)$/i);
+  const mTo = !mFromTo ? rawSeg.match(/^(.+?)[-_]+to[-_]+(.+)$/i) : null;
+  const mUnderscore = !mFromTo && !mTo ? rawSeg.match(/^([^_]+)_([^_]+)$/i) : null;
+
+  if (mFromTo) {
+    from = normalizeCorridorToken(mFromTo[1]);
+    to = normalizeCorridorToken(mFromTo[2]);
+  } else if (mTo) {
+    from = normalizeCorridorToken(mTo[1]);
+    to = normalizeCorridorToken(mTo[2]);
+  } else if (mUnderscore) {
+    from = normalizeCorridorToken(mUnderscore[1]);
+    to = normalizeCorridorToken(mUnderscore[2]);
+  } else {
+    // Signal B4: Title/H1 corroboration for hyphen-only slugs (e.g. /perth-cairns/, /gold-coast-newcastle/)
+    const normBody = normalizeCorridorToken(rawSeg);
+    for (const label of [rec.h1Text, rec.title]) {
+      if (!label || typeof label !== 'string') continue;
+      const tm = label.match(ROUTE_TITLE_CORRIDOR_RE);
+      if (!tm) continue;
+      const slugA = slugifyPlace(tm[1]);
+      const slugB = slugifyPlace(tm[2]);
+      if (slugA && slugB && slugA !== slugB && normBody === `${slugA}-${slugB}`) {
+        from = slugA;
+        to = slugB;
+        break;
+      }
+    }
+  }
+
+  if (!from || !to || from === to) {
+    return { slugKey, corridor: null, servicePrefix };
+  }
+  return {
+    slugKey,
+    corridor: `${from}->${to}`,
+    servicePrefix,
+  };
+}
+
+function lookupTraffic(trafficByUrl, url, pathname) {
+  if (!trafficByUrl) return null;
+  const get = (k) => {
+    if (trafficByUrl instanceof Map) return trafficByUrl.get(k);
+    if (typeof trafficByUrl === 'object' && Object.hasOwn(trafficByUrl, k)) return trafficByUrl[k];
+    return undefined;
+  };
+  const noSlash = pathname !== '/' && pathname.endsWith('/') ? pathname.slice(0, -1) : pathname;
+  const withSlash = pathname !== '/' && !pathname.endsWith('/') ? `${pathname}/` : pathname;
+  const raw =
+    get(url) ??
+    get(stripHash(url)) ??
+    get(pathname) ??
+    get(withSlash) ??
+    get(noSlash) ??
+    null;
+  if (!raw || typeof raw !== 'object') return null;
+  const toNum = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return {
+    impressions: toNum(raw.impressions),
+    clicks: toNum(raw.clicks),
+    sessions: toNum(raw.sessions),
+  };
+}
+
+export function detectDuplicateIntentRoutes(pages = [], { baseUrl = '', trafficByUrl = null } = {}) {
+  const deduped = [];
+  const seenUrls = new Set();
+  for (const rec of Array.isArray(pages) ? pages : []) {
+    if (!rec || !rec.url || rec.status !== 'checked') continue;
+    const st = Number(rec.httpStatus) || 200;
+    const hops = Number(rec.redirectHops ?? (rec.redirectChain?.length || 0)) || 0;
+    if (st !== 200 || hops > 0 || rec.noindex === true) continue;
+    const normUrl = stripHash(rec.url);
+    if (rec.canonical && stripHash(rec.canonical) !== normUrl) continue;
+    if (seenUrls.has(normUrl)) continue;
+    seenUrls.add(normUrl);
+    const intent = parseRouteIntent(rec);
+    if (!intent) continue;
+    deduped.push({ rec, normUrl, intent });
+  }
+
+  const n = deduped.length;
+  if (n < 2) return [];
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (x) => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  };
+  const union = (a, b) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[rb] = ra;
+  };
+
+  // Signal A: merge pages sharing normalized slug (underscore vs hyphen)
+  const bySlug = new Map();
+  for (let i = 0; i < n; i += 1) {
+    const k = deduped[i].intent.slugKey;
+    if (!bySlug.has(k)) bySlug.set(k, []);
+    bySlug.get(k).push(i);
+  }
+  for (const idxs of bySlug.values()) {
+    for (let j = 1; j < idxs.length; j += 1) union(idxs[0], idxs[j]);
+  }
+
+  // Signal B: merge pages sharing directional corridor (protecting distinct explicit service prefixes)
+  const byCorridor = new Map();
+  for (let i = 0; i < n; i += 1) {
+    const cor = deduped[i].intent.corridor;
+    if (!cor) continue;
+    if (!byCorridor.has(cor)) byCorridor.set(cor, []);
+    byCorridor.get(cor).push(i);
+  }
+  for (const idxs of byCorridor.values()) {
+    const distinctPrefixes = new Set(
+      idxs.map((i) => deduped[i].intent.servicePrefix).filter(Boolean),
+    );
+    if (distinctPrefixes.size <= 1) {
+      for (let j = 1; j < idxs.length; j += 1) union(idxs[0], idxs[j]);
+    } else {
+      const byPrefix = new Map();
+      for (const i of idxs) {
+        const pk = deduped[i].intent.servicePrefix || '(none)';
+        if (!byPrefix.has(pk)) byPrefix.set(pk, []);
+        byPrefix.get(pk).push(i);
+      }
+      for (const group of byPrefix.values()) {
+        for (let j = 1; j < group.length; j += 1) union(group[0], group[j]);
+      }
+    }
+  }
+
+  const clusters = new Map();
+  for (let i = 0; i < n; i += 1) {
+    const r = find(i);
+    if (!clusters.has(r)) clusters.set(r, []);
+    clusters.get(r).push(deduped[i]);
+  }
+
+  const groups = [];
+  for (const members of clusters.values()) {
+    if (members.length < 2) continue;
+    const corridorLabel =
+      members.find((m) => m.intent.corridor)?.intent.corridor ||
+      members[0].intent.slugKey.replace(/^slug:/, '');
+    const variants = members.map((m) => {
+      const p = shortPath(m.rec.url, baseUrl);
+      const t = lookupTraffic(trafficByUrl, m.rec.url, extractPathname(m.rec.url));
+      return {
+        url: m.rec.url,
+        path: p,
+        impressions: t?.impressions ?? null,
+        clicks: t?.clicks ?? null,
+        sessions: t?.sessions ?? null,
+      };
+    });
+    const hasTrafficData = variants.some(
+      (v) => v.impressions !== null || v.clicks !== null || v.sessions !== null,
+    );
+    variants.sort(
+      (a, b) =>
+        (b.impressions ?? -1) - (a.impressions ?? -1) ||
+        (b.clicks ?? -1) - (a.clicks ?? -1) ||
+        (b.sessions ?? -1) - (a.sessions ?? -1) ||
+        a.path.localeCompare(b.path),
+    );
+    const topScore =
+      (variants[0].impressions ?? 0) + (variants[0].clicks ?? 0) + (variants[0].sessions ?? 0);
+    const recommendedKeeper = hasTrafficData && topScore > 0 ? variants[0].url : null;
+    groups.push({
+      corridor: corridorLabel,
+      variantCount: variants.length,
+      hasTrafficData,
+      recommendedKeeper,
+      variants,
+    });
+  }
+
+  groups.sort((a, b) => b.variantCount - a.variantCount || a.corridor.localeCompare(b.corridor));
+  return groups;
+}
+
+function classifyExternalProbe(rec) {
+  const st = Number(rec?.httpStatus) || 0;
+  if (st === 404 || st === 410) return 'dead';
+  if (st >= 200 && st < 400) return 'ok';
+  if (EXTERNAL_NON_DEAD_4XX.has(st)) return 'exempt';
+  if (st >= 500) return 'inconclusive';
+  if (st === 0) {
+    const code = String(rec?.errorCode || '');
+    const msg = String(rec?.reason || '');
+    if (
+      EXTERNAL_DEFINITIVE_DEAD_CODE_RE.test(code) ||
+      EXTERNAL_DEFINITIVE_DEAD_MSG_RE.test(msg)
+    ) {
+      return 'dead';
+    }
+    return 'inconclusive';
+  }
+  return 'inconclusive';
+}
+
+export async function probeExternalLink(
+  url,
+  { fetchImpl = fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {},
+) {
+  const doReq = async (method) => {
+    const signal = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
+    const init = {
+      method,
+      redirect: 'follow',
+      headers: { 'User-Agent': DEFAULT_EXTERNAL_USER_AGENT },
+      ...(signal ? { signal } : {}),
+    };
+    return fetchImpl(url, init);
+  };
+  try {
+    let res = await doReq('HEAD');
+    if (EXTERNAL_HEAD_RETRY_STATUSES.has(res.status)) {
+      res.body?.cancel?.().catch?.(() => {});
+      res = await doReq('GET');
+    }
+    res.body?.cancel?.().catch?.(() => {});
+    return {
+      url,
+      finalUrl: res.url || url,
+      httpStatus: Number(res.status) || 0,
+      ok: Boolean(res.ok),
+      errorCode: '',
+      reason: res.ok ? null : `HTTP ${res.status}`,
+    };
+  } catch (err) {
+    const errorCode = String(err?.cause?.code || err?.code || '');
+    const msg = err?.cause?.message || err?.message || String(err);
+    return {
+      url,
+      finalUrl: url,
+      httpStatus: 0,
+      ok: false,
+      errorCode,
+      reason: errorCode && !String(msg).includes(errorCode) ? `${errorCode}: ${msg}` : String(msg),
+    };
+  }
+}
+
+export function extractPageCrawlSignals(html, pageUrl, originHost, { target = 'astro-fleet', headers = {} } = {}) {
   if (!VALID_TARGETS.has(target)) {
     throw new Error(`Invalid target "${target}". Expected one of: ${[...VALID_TARGETS].join(', ')}`);
   }
@@ -350,7 +872,10 @@ export function extractPageCrawlSignals(html, pageUrl, originHost, { target = 'a
   const isShortPageExempt = SHORT_OK_PATH_RE.test(pathname) || hasInteractiveForm;
 
   const hostLower = String(originHost || '').toLowerCase();
-  const links = new Set();
+  const internalLinkCounts = new Map();
+  const externalLinkCounts = new Map();
+  const recordCount = (map, key) => map.set(key, (map.get(key) || 0) + 1);
+
   for (const tag of extractStartTags(cleanHtml, 'a')) {
     if (!Object.hasOwn(tag.attrs, 'href')) continue;
     const rawHref = decodeHtmlEntities(tag.attrs.href).trim();
@@ -362,9 +887,46 @@ export function extractPageCrawlSignals(html, pageUrl, originHost, { target = 'a
       continue;
     }
     if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') continue;
-    if (hostLower && resolved.hostname.toLowerCase() !== hostLower) continue;
     resolved.hash = '';
-    links.add(resolved.toString());
+    const resolvedStr = resolved.toString();
+    const resolvedHost = resolved.hostname.toLowerCase();
+    if (!hostLower || resolvedHost === hostLower) {
+      recordCount(internalLinkCounts, resolvedStr);
+    } else if (!EXTERNAL_SKIP_HOSTS.has(resolvedHost)) {
+      recordCount(externalLinkCounts, resolvedStr);
+    }
+  }
+
+  // Also include same-origin BreadcrumbList JSON-LD URLs not already linked via <a>
+  const ldRe = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+  const uncommentedRaw = source.replace(/<!--[\s\S]*?-->/g, ' ');
+  let lm;
+  while ((lm = ldRe.exec(uncommentedRaw)) !== null) {
+    const attrs = parseAttributes(`<script ${lm[1]}>`);
+    const baseType = String(attrs.type || '').split(';', 1)[0].trim().toLowerCase();
+    if (baseType !== 'application/ld+json') continue;
+    try {
+      const parsed = JSON.parse(lm[2]);
+      const bcUrls = [];
+      collectBreadcrumbSameOriginUrls(parsed, bcUrls, false);
+      for (const bcUrl of bcUrls) {
+        let resolved;
+        try {
+          resolved = new URL(bcUrl, pageUrl);
+        } catch {
+          continue;
+        }
+        if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') continue;
+        if (hostLower && resolved.hostname.toLowerCase() !== hostLower) continue;
+        resolved.hash = '';
+        const resolvedStr = resolved.toString();
+        if (!internalLinkCounts.has(resolvedStr)) {
+          internalLinkCounts.set(resolvedStr, 1);
+        }
+      }
+    } catch {
+      // invalid JSON-LD is checked by AGENT-02
+    }
   }
 
   return {
@@ -372,10 +934,13 @@ export function extractPageCrawlSignals(html, pageUrl, originHost, { target = 'a
     titleNormalized: title.toLowerCase(),
     description,
     descriptionNormalized: description.toLowerCase(),
+    canonical: extractCanonicalFromCleanHtml(cleanHtml),
+    noindex: hasBlockingRobotsNoindex(cleanHtml, headers),
     bodyTextLength: bodyText.length,
     hasMainTag,
     mainTextLength,
     hasH1,
+    h1Text,
     isPricingPage,
     isPricingUrl,
     pricingMatchReason,
@@ -384,12 +949,15 @@ export function extractPageCrawlSignals(html, pageUrl, originHost, { target = 'a
     emptyPriceContainers,
     hasInteractiveForm,
     isShortPageExempt,
-    outboundInternalLinks: [...links],
+    outboundInternalLinks: [...internalLinkCounts.keys()],
+    outboundInternalLinkCounts: Object.fromEntries(internalLinkCounts),
+    outboundExternalLinks: [...externalLinkCounts.keys()],
+    outboundExternalLinkCounts: Object.fromEntries(externalLinkCounts),
   };
 }
 
 /**
- * Pure evaluator for Layer 2 site-wide crawl checks (PAGE-16..PAGE-21).
+ * Pure evaluator for Layer 2 site-wide crawl checks (PAGE-14, PAGE-16..PAGE-24).
  * Exported for unit testing without network calls.
  */
 export function evaluateSiteCrawlChecks({
@@ -398,6 +966,8 @@ export function evaluateSiteCrawlChecks({
   sitemap,
   pages = [],
   extraLinks = [],
+  externalLinks = undefined,
+  trafficByUrl = null,
   target = 'astro-fleet',
   maxPages = 0,
 } = {}) {
@@ -408,17 +978,188 @@ export function evaluateSiteCrawlChecks({
   const allFetchedRecords = [...allPageRecords, ...extraLinks];
 
   const statusByUrl = new Map();
+  const statusByNormalizedUrl = new Map();
   for (const rec of allFetchedRecords) {
     if (rec.url && !statusByUrl.has(rec.url)) statusByUrl.set(rec.url, rec);
+    if (rec.url) {
+      const normKey = normalizeLinkGraphKey(rec.url);
+      if (!statusByNormalizedUrl.has(normKey)) statusByNormalizedUrl.set(normKey, rec);
+    }
   }
 
   const linkSources = new Map();
+  const internalInstanceCounts = new Map();
+  const externalSources = new Map();
+  const externalInstanceCounts = new Map();
   for (const rec of allPageRecords) {
     if (rec.status !== 'checked') continue;
     const srcLabel = shortPath(rec.url, baseUrl);
+    const intCounts = rec.outboundInternalLinkCounts && typeof rec.outboundInternalLinkCounts === 'object'
+      ? rec.outboundInternalLinkCounts
+      : null;
     for (const targetUrl of rec.outboundInternalLinks || []) {
       if (!linkSources.has(targetUrl)) linkSources.set(targetUrl, new Set());
       linkSources.get(targetUrl).add(srcLabel);
+      const count = intCounts && Number(intCounts[targetUrl]) > 0 ? Number(intCounts[targetUrl]) : 1;
+      internalInstanceCounts.set(targetUrl, (internalInstanceCounts.get(targetUrl) || 0) + count);
+    }
+    const extCounts = rec.outboundExternalLinkCounts && typeof rec.outboundExternalLinkCounts === 'object'
+      ? rec.outboundExternalLinkCounts
+      : null;
+    for (const extUrl of rec.outboundExternalLinks || []) {
+      if (!externalSources.has(extUrl)) externalSources.set(extUrl, new Set());
+      externalSources.get(extUrl).add(srcLabel);
+      const count = extCounts && Number(extCounts[extUrl]) > 0 ? Number(extCounts[extUrl]) : 1;
+      externalInstanceCounts.set(extUrl, (externalInstanceCounts.get(extUrl) || 0) + count);
+    }
+  }
+
+  // PAGE-14: sitemap XML hygiene (well-formed, <=50k URLs/50MB, dual-sitemap conflict, HTTPS <loc> incl. sitemapindex, valid lastmod, canonical 200 indexable URLs)
+  const sitemapUnchecked = sitemap?.status === 'unchecked';
+  const page14Issues = [];
+  if (!sitemapUnchecked) {
+    const topLevelSitemaps = Array.isArray(sitemap?.topLevelSitemaps) ? sitemap.topLevelSitemaps : [];
+    if (topLevelSitemaps.length >= 2) {
+      const byFinal = new Map();
+      for (const sm of topLevelSitemaps) {
+        if (!sm) continue;
+        const key = sm.finalUrl || sm.requestedUrl || '';
+        if (!key || byFinal.has(key)) continue;
+        byFinal.set(key, sm);
+      }
+      const distinct = [...byFinal.values()];
+      if (distinct.length >= 2) {
+        const baseline = distinct[0];
+        const baseSig = `${baseline.isIndex ? 'idx' : 'set'}|${baseline.normalizedXml || ''}`;
+        const conflicting = distinct.slice(1).filter((other) => {
+          const otherSig = `${other.isIndex ? 'idx' : 'set'}|${other.normalizedXml || ''}`;
+          return otherSig !== baseSig;
+        });
+        if (conflicting.length > 0) {
+          const names = distinct.map((d) => `${shortPath(d.finalUrl || d.requestedUrl, baseUrl)} (${d.isIndex ? 'sitemapindex' : 'urlset'})`).join(' vs ');
+          page14Issues.push({
+            kind: 'pattern',
+            value: `Dual conflicting sitemaps declared: ${names}`,
+          });
+        }
+      }
+    }
+
+    const sitemapXmls = Array.isArray(sitemap?.xmls) ? sitemap.xmls : [];
+    const urlsetLastmods = [];
+    for (const xmlEntry of sitemapXmls) {
+      const rawXml = typeof xmlEntry === 'string' ? xmlEntry : xmlEntry?.xml || '';
+      const xmlLabel = typeof xmlEntry === 'object' && xmlEntry?.url ? shortPath(xmlEntry.url, baseUrl) : 'sitemap XML';
+      const wellFormed = validateSitemapXmlWellFormed(rawXml);
+      if (!wellFormed.ok) {
+        page14Issues.push({ kind: 'snippet', value: `${xmlLabel}: malformed XML (${wellFormed.error})` });
+      }
+      const byteLength =
+        typeof xmlEntry === 'object' && typeof xmlEntry?.byteLength === 'number'
+          ? xmlEntry.byteLength
+          : Buffer.byteLength(rawXml, 'utf8');
+      if (byteLength > MAX_SITEMAP_BYTES) {
+        page14Issues.push({
+          kind: 'count',
+          value: `${xmlLabel}: size ${byteLength} bytes exceeds Sitemaps v0.9 50 MB (${MAX_SITEMAP_BYTES} byte) limit`,
+        });
+      }
+      const xmlNoComments = rawXml.replace(/<!--[\s\S]*?-->/g, ' ');
+      const isIndexDoc =
+        typeof xmlEntry === 'object' && typeof xmlEntry?.isIndex === 'boolean'
+          ? xmlEntry.isIndex
+          : /<sitemapindex\b/i.test(xmlNoComments);
+      const entryCount =
+        typeof xmlEntry === 'object' && typeof xmlEntry?.entryCount === 'number'
+          ? xmlEntry.entryCount
+          : ((xmlNoComments.match(isIndexDoc ? /<sitemap\b/gi : /<url\b/gi) || []).length);
+      if (entryCount > MAX_SITEMAP_URLS) {
+        page14Issues.push({
+          kind: 'count',
+          value: `${xmlLabel}: ${entryCount} entries exceeds Sitemaps v0.9 ${MAX_SITEMAP_URLS} URL limit`,
+        });
+      }
+      if (/<priority\b/i.test(xmlNoComments)) {
+        page14Issues.push({ kind: 'pattern', value: `${xmlLabel}: <priority> element present in sitemap XML` });
+      }
+      if (/<changefreq\b/i.test(xmlNoComments)) {
+        page14Issues.push({ kind: 'pattern', value: `${xmlLabel}: <changefreq> element present in sitemap XML` });
+      }
+      // Validate <loc> URLs for BOTH <urlset> AND <sitemapindex>
+      const locRe = /<loc\b[^>]*>([\s\S]*?)<\/loc>/gi;
+      let locMatch;
+      while ((locMatch = locRe.exec(xmlNoComments)) !== null) {
+        const locVal = decodeHtmlEntities(locMatch[1].trim());
+        if (!locVal) continue;
+        let parsedLoc;
+        try {
+          parsedLoc = new URL(locVal);
+        } catch {
+          page14Issues.push({ kind: 'url', value: `${xmlLabel}: invalid <loc> URL "${truncate(locVal, 100)}"` });
+          continue;
+        }
+        if (parsedLoc.protocol !== 'https:') {
+          page14Issues.push({ kind: 'url', value: `${xmlLabel}: non-HTTPS <loc> "${truncate(locVal, 100)}"` });
+        }
+      }
+      const lastmodRe = /<lastmod\b[^>]*>([\s\S]*?)<\/lastmod>/gi;
+      let lm;
+      while ((lm = lastmodRe.exec(xmlNoComments)) !== null) {
+        const val = decodeHtmlEntities(lm[1].trim());
+        if (!isIndexDoc) urlsetLastmods.push(val);
+        if (!isValidSitemapLastmod(val)) {
+          page14Issues.push({ kind: 'snippet', value: `${xmlLabel}: invalid <lastmod> date "${truncate(val, 60)}"` });
+        }
+      }
+    }
+    if (urlsetLastmods.length >= 3) {
+      const counts = new Map();
+      for (const val of urlsetLastmods) {
+        counts.set(val, (counts.get(val) || 0) + 1);
+      }
+      const [topVal, topCount] = [...counts.entries()].sort((a, b) => b[1] - a[1])[0];
+      const isFullTs = /T\d{2}:\d{2}:\d{2}/.test(topVal);
+      if (topCount === urlsetLastmods.length) {
+        page14Issues.push({
+          kind: 'pattern',
+          value: `All ${topCount}/${urlsetLastmods.length} <lastmod> entries share identical value: ${topVal} (zero per-page modification signal)`,
+        });
+      } else if (isFullTs && topCount / urlsetLastmods.length >= 0.9) {
+        page14Issues.push({
+          kind: 'pattern',
+          value: `${topCount}/${urlsetLastmods.length} <lastmod> entries share identical deploy timestamp: ${topVal}`,
+        });
+      }
+    }
+
+    const smUrlSet = new Set();
+    for (const u of sitemap?.urls || []) if (u) smUrlSet.add(u);
+    for (const u of sitemap?.selectedUrls || []) if (u) smUrlSet.add(u);
+    if (sitemap?.homepageInSitemap && homepage?.url) smUrlSet.add(homepage.url);
+
+    for (const smUrl of smUrlSet) {
+      const rec = statusByUrl.get(smUrl) || statusByNormalizedUrl.get(normalizeLinkGraphKey(smUrl));
+      if (!rec) continue;
+      const st = Number(rec.httpStatus) || 0;
+      const hops = Number(rec.redirectHops ?? (rec.redirectChain?.length || 0)) || 0;
+      if (st !== 200) {
+        page14Issues.push({ kind: 'url', value: `${shortPath(smUrl, baseUrl)} returned HTTP ${st || 'err'} (expected 200)` });
+      } else if (hops > 0) {
+        page14Issues.push({
+          kind: 'url',
+          value: `${shortPath(smUrl, baseUrl)} redirected (${hops} hop(s) -> ${shortPath(rec.finalUrl || smUrl, baseUrl)})`,
+        });
+      }
+      const hasPage15Fail = Array.isArray(rec.checks) && rec.checks.some((c) => c.id === 'PAGE-15' && !c.pass);
+      if (rec.noindex === true || hasPage15Fail) {
+        page14Issues.push({ kind: 'url', value: `${shortPath(smUrl, baseUrl)} is noindex` });
+      }
+      if (rec.canonical && stripHash(rec.canonical) !== stripHash(smUrl)) {
+        page14Issues.push({
+          kind: 'url',
+          value: `${shortPath(smUrl, baseUrl)} canonicalises to ${shortPath(rec.canonical, baseUrl)}`,
+        });
+      }
     }
   }
 
@@ -662,7 +1403,162 @@ export function evaluateSiteCrawlChecks({
     }
   }
 
+  // PAGE-22: internal links pointing to redirecting same-origin target URLs
+  // Counting unit: UNIQUE redirecting target URLs (instance count reported separately).
+  let baseOriginLower = '';
+  try {
+    baseOriginLower = new URL(baseUrl).origin.toLowerCase();
+  } catch {
+    baseOriginLower = '';
+  }
+  const redirectingTargets = [];
+  let totalRedirectInstances = 0;
+  for (const [targetUrl, srcSet] of [...linkSources.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+    const rec = statusByUrl.get(targetUrl);
+    if (!rec) continue;
+    const hops = Number(rec.redirectHops ?? (rec.redirectChain?.length || 0)) || 0;
+    if (hops === 0 || rec.loopDetected || rec.missingLocation) continue;
+    const destUrl = rec.finalUrl || targetUrl;
+    if (baseOriginLower) {
+      try {
+        if (new URL(destUrl).origin.toLowerCase() !== baseOriginLower) continue;
+      } catch {
+        continue;
+      }
+    }
+    const instanceCount = internalInstanceCounts.get(targetUrl) || srcSet.size;
+    const firstStatus = Number(rec.redirectChain?.[0]?.status || rec.httpStatus || 301);
+    totalRedirectInstances += instanceCount;
+    redirectingTargets.push({
+      url: targetUrl,
+      path: shortPath(targetUrl, baseUrl),
+      finalUrl: destUrl,
+      finalPath: shortPath(destUrl, baseUrl),
+      status: firstStatus,
+      hops,
+      instanceCount,
+      sourcePageCount: srcSet.size,
+      sourcePages: [...srcSet].sort().slice(0, 3),
+    });
+  }
+
+  // PAGE-23: duplicate intent routes (N-way clusters with per-variant traffic)
+  // Counting unit: duplicate route groups (N-way clusters); live variant URLs reported separately.
+  const duplicateRouteGroups = detectDuplicateIntentRoutes(checkedPages, { baseUrl, trafficByUrl });
+  const duplicateVariantCount = duplicateRouteGroups.reduce((acc, g) => acc + g.variantCount, 0);
+
+  // PAGE-24: dead external links (404/410, DNS NXDOMAIN, TLS failure; 401/403/405/406/429 & transient 5xx/timeouts excluded)
+  // Counting unit: UNIQUE dead external target URLs (instance count and affected source pages reported separately).
+  let page24Result;
+  if (!Array.isArray(externalLinks)) {
+    page24Result = {
+      id: 'PAGE-24',
+      pass: true,
+      status: 'unchecked',
+      uniqueTargetCount: 0,
+      instanceCount: 0,
+      affectedSourcePages: 0,
+      detail: 'UNCHECKED (external links were not probed)',
+      items: [],
+      inconclusive: [],
+      evidence: [],
+    };
+  } else {
+    const deadExternal = [];
+    const inconclusiveExternal = [];
+    const seenDeadExt = new Set();
+    const affectedExtPages = new Set();
+    let totalDeadExtInstances = 0;
+
+    for (const extRec of externalLinks) {
+      if (!extRec || !extRec.url) continue;
+      const cls = classifyExternalProbe(extRec);
+      if (cls === 'inconclusive') {
+        inconclusiveExternal.push({
+          url: extRec.url,
+          status: Number(extRec.httpStatus) || 0,
+          reason: extRec.reason || extRec.errorCode || 'inconclusive',
+        });
+        continue;
+      }
+      if (cls !== 'dead' || seenDeadExt.has(extRec.url)) continue;
+      seenDeadExt.add(extRec.url);
+      const srcSet = externalSources.get(extRec.url);
+      const fallbackSources = Array.isArray(extRec.sources) ? extRec.sources : [];
+      const allSources = srcSet ? [...srcSet].sort() : fallbackSources;
+      for (const sp of allSources) affectedExtPages.add(sp);
+      const instanceCount = externalInstanceCounts.get(extRec.url) || allSources.length || 1;
+      totalDeadExtInstances += instanceCount;
+      deadExternal.push({
+        url: extRec.url,
+        status: Number(extRec.httpStatus) || 0,
+        errorCode: extRec.errorCode || '',
+        reason: extRec.reason || `HTTP ${extRec.httpStatus || 0}`,
+        instanceCount,
+        sourcePageCount: allSources.length,
+        sourcePages: allSources.slice(0, 3),
+      });
+    }
+
+    page24Result = {
+      id: 'PAGE-24',
+      pass: deadExternal.length === 0,
+      status: deadExternal.length === 0 ? 'pass' : 'fail',
+      uniqueTargetCount: deadExternal.length,
+      instanceCount: totalDeadExtInstances,
+      affectedSourcePages: affectedExtPages.size,
+      items: deadExternal,
+      inconclusive: inconclusiveExternal,
+      detail:
+        deadExternal.length === 0
+          ? `0 unique dead external target URL(s) (probed ${externalLinks.length} unique URL(s)${inconclusiveExternal.length > 0 ? `, ${inconclusiveExternal.length} inconclusive` : ''})`
+          : `${deadExternal.length} unique dead external target URL(s) (${totalDeadExtInstances} link instance(s) across ${affectedExtPages.size} page(s); e.g. ${deadExternal.slice(0, 3).map((d) => `${d.url} [${d.status || d.errorCode || 'ERR'}]`).join(', ')})`,
+      evidence:
+        deadExternal.length === 0
+          ? []
+          : [
+              {
+                kind: 'count',
+                value: `${deadExternal.length} unique dead external target URL(s) (${totalDeadExtInstances} link instance(s) across ${affectedExtPages.size} page(s))`,
+              },
+              ...deadExternal.map((d) => ({
+                kind: 'url',
+                value: `${d.url} [${d.status || d.errorCode || 'ERR'}: ${truncate(d.reason, 60)}] (${d.instanceCount} instance(s) on ${d.sourcePageCount} page(s))`,
+                url: d.url,
+                status: d.status,
+                instanceCount: d.instanceCount,
+              })),
+            ],
+    };
+  }
+
   return [
+    sitemapUnchecked
+      ? {
+          id: 'PAGE-14',
+          pass: true,
+          status: 'unchecked',
+          detail: 'Sitemap XML hygiene unchecked (no reachable XML sitemap discovered)',
+          items: [],
+          evidence: [],
+        }
+      : {
+          id: 'PAGE-14',
+          pass: page14Issues.length === 0,
+          status: page14Issues.length === 0 ? 'pass' : 'fail',
+          detail:
+            page14Issues.length === 0
+              ? 'Sitemap XML hygiene passed (no priority/changefreq, well-formed, <=50k URLs/50MB, valid lastmod, canonical 200 indexable URLs)'
+              : `${page14Issues.length} sitemap hygiene issue(s): ${page14Issues.slice(0, 2).map((i) => i.value).join('; ')}`,
+          items: page14Issues,
+          evidence:
+            page14Issues.length === 0
+              ? []
+              : [
+                  { kind: 'count', value: `${page14Issues.length} sitemap hygiene issue(s)` },
+                  ...page14Issues.map((i) => ({ kind: i.kind, value: i.value })),
+                ],
+        },
     {
       id: 'PAGE-16',
       pass: deadLinks.length === 0,
@@ -737,6 +1633,71 @@ export function evaluateSiteCrawlChecks({
       items: contentIssues,
       evidence: p21Evidence,
     },
+    {
+      id: 'PAGE-22',
+      pass: redirectingTargets.length === 0,
+      status: redirectingTargets.length === 0 ? 'pass' : 'fail',
+      uniqueTargetCount: redirectingTargets.length,
+      instanceCount: totalRedirectInstances,
+      items: redirectingTargets,
+      detail:
+        redirectingTargets.length === 0
+          ? `0 unique redirecting internal target URLs (checked ${linkSources.size} internal target(s))`
+          : `${redirectingTargets.length} unique redirecting internal target URL(s) (${totalRedirectInstances} link instance(s); e.g. ${redirectingTargets.slice(0, 3).map((t) => `${t.path} [${t.status}] -> ${t.finalPath} (${t.instanceCount} inst)`).join(', ')})`,
+      evidence:
+        redirectingTargets.length === 0
+          ? []
+          : [
+              {
+                kind: 'count',
+                value: `${redirectingTargets.length} unique redirecting internal target URL(s) (${totalRedirectInstances} link instance(s))`,
+              },
+              ...redirectingTargets.map((t) => ({
+                kind: 'url',
+                value: `${t.path} [${t.status}] -> ${t.finalPath} (${t.instanceCount} instance(s) on ${t.sourcePageCount} page(s))`,
+                url: t.url,
+                finalUrl: t.finalUrl,
+                instanceCount: t.instanceCount,
+              })),
+            ],
+    },
+    {
+      id: 'PAGE-23',
+      pass: duplicateRouteGroups.length === 0,
+      status: duplicateRouteGroups.length === 0 ? 'pass' : 'fail',
+      groupCount: duplicateRouteGroups.length,
+      variantUrlCount: duplicateVariantCount,
+      items: duplicateRouteGroups,
+      detail:
+        duplicateRouteGroups.length === 0
+          ? `0 duplicate route groups across ${checkedPages.length} page(s)`
+          : `${duplicateRouteGroups.length} duplicate route group(s) (${duplicateVariantCount} live variant URL(s); e.g. ${duplicateRouteGroups.slice(0, 2).map((g) => `${g.corridor} (${g.variantCount})`).join(', ')})`,
+      evidence:
+        duplicateRouteGroups.length === 0
+          ? []
+          : [
+              {
+                kind: 'count',
+                value: `${duplicateRouteGroups.length} duplicate route group(s) (${duplicateVariantCount} live variant URL(s))`,
+              },
+              ...duplicateRouteGroups.map((g) => {
+                const vars = g.variants
+                  .map((v) => `${v.path} [${v.impressions !== null ? `${v.impressions} impr` : 'impressions: n/a'}]`)
+                  .join(', ');
+                const keeperNote = g.recommendedKeeper
+                  ? ` -> keeper: ${shortPath(g.recommendedKeeper, baseUrl)}`
+                  : '';
+                return {
+                  kind: 'pattern',
+                  value: `${g.corridor} (${g.variantCount} variants): ${vars}${keeperNote}`,
+                  corridor: g.corridor,
+                  variants: g.variants,
+                  recommendedKeeper: g.recommendedKeeper,
+                };
+              }),
+            ],
+    },
+    page24Result,
   ];
 }
 
@@ -761,6 +1722,7 @@ export async function fetchFollowManual(
         finalUrl: current,
         text: '',
         contentType: '',
+        headers: {},
         reason: isTimeout ? `Timeout after ${timeoutMs}ms` : err?.message || String(err),
         redirectChain,
         redirectHops: redirectChain.length,
@@ -838,6 +1800,9 @@ export async function fetchFollowManual(
       finalUrl: res.url || current,
       text,
       contentType,
+      headers: {
+        'x-robots-tag': getHeader(res.headers, 'x-robots-tag'),
+      },
       reason: res.ok ? null : `HTTP ${res.status}`,
       redirectChain,
       redirectHops: redirectChain.length,
@@ -856,61 +1821,99 @@ export async function discoverSitemapUrls(
 ) {
   const visited = new Set();
   const urls = new Set();
+  const allLocsSet = new Set();
+  const xmls = [];
+  const declaredSitemaps = [];
+  const topLevelSitemaps = [];
+  let homepageInSitemap = false;
   let foundSitemap = false;
-  async function walk(smUrl, depth) {
-    if (depth > 3 || visited.has(smUrl)) return;
+
+  async function walk(smUrl, depth, isTopLevel = false) {
+    if (depth > 3 || visited.has(smUrl)) return false;
     visited.add(smUrl);
     await sleep();
     const res = await fetchFollowManual(smUrl, { timeoutMs, fetchImpl });
-    if (!res.ok) return;
+    if (!res.ok) return false;
     const isIndex = /<sitemapindex\b/i.test(res.text);
     const isSet = /<urlset\b/i.test(res.text);
-    if (!isIndex && !isSet) return;
+    if (!isIndex && !isSet) return false;
     foundSitemap = true;
+    const finalUrl = res.finalUrl || smUrl;
+    xmls.push({ url: finalUrl, requestedUrl: smUrl, xml: res.text, isIndex });
     const locs = (res.text.match(/<loc\b[^>]*>([\s\S]*?)<\/loc>/gi) || [])
       .map((m) => decodeHtmlEntities(m.replace(/<\/?loc\b[^>]*>/gi, '').trim()))
       .filter(Boolean);
+    if (isTopLevel) {
+      topLevelSitemaps.push({
+        requestedUrl: smUrl,
+        finalUrl,
+        isIndex,
+        childLocs: isIndex ? [...locs].sort() : [],
+        urlCount: locs.length,
+        normalizedXml: res.text.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim(),
+      });
+    }
     if (isIndex) {
-      for (const child of locs.slice(0, 50)) await walk(child, depth + 1);
-      return;
+      for (const child of locs.slice(0, 50)) await walk(child, depth + 1, false);
+      return true;
     }
     for (const loc of locs) {
+      allLocsSet.add(loc);
       try {
         const u = new URL(loc);
         if (u.protocol !== 'https:' || u.hostname.toLowerCase() !== originHost) continue;
-        if (ASSET_EXT_RE.test(u.pathname) || u.pathname === '/' || u.pathname === '') continue;
+        if (u.pathname === '/' || u.pathname === '') {
+          homepageInSitemap = true;
+          continue;
+        }
+        if (ASSET_EXT_RE.test(u.pathname)) continue;
         urls.add(u.toString());
       } catch {
         // ignore invalid loc
       }
     }
+    return true;
   }
-  await walk(`${baseUrl}/sitemap-index.xml`, 0);
-  if (urls.size === 0) await walk(`${baseUrl}/sitemap.xml`, 0);
-  if (!foundSitemap || urls.size === 0) {
-    await sleep();
-    const robotsRes = await fetchFollowManual(`${baseUrl}/robots.txt`, { timeoutMs, fetchImpl });
-    if (robotsRes.ok && robotsRes.text) {
-      const declared = new Set();
-      for (const rawLine of robotsRes.text.split(/\r?\n/)) {
-        const line = rawLine.replace(/#.*$/, '').trim();
-        const match = line.match(/^sitemap\s*:\s*(\S+)/i);
-        if (!match) continue;
-        try {
-          const u = new URL(match[1]);
-          if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
-          if (u.hostname.toLowerCase() !== originHost) continue;
-          declared.add(u.toString());
-        } catch {
-          // ignore invalid Sitemap URL
-        }
-      }
-      for (const smUrl of declared) {
-        await walk(smUrl, 0);
+
+  // Aligned with bossman-v3 standards-sweep.mjs: robots.txt FIRST (walk ALL declared sitemaps)
+  await sleep();
+  const robotsRes = await fetchFollowManual(`${baseUrl}/robots.txt`, { timeoutMs, fetchImpl });
+  if (robotsRes.ok && robotsRes.text) {
+    const declaredSet = new Set();
+    for (const rawLine of robotsRes.text.split(/\r?\n/)) {
+      const line = rawLine.replace(/#.*$/, '').trim();
+      const match = line.match(/^sitemap\s*:\s*(\S+)/i);
+      if (!match) continue;
+      try {
+        const u = new URL(match[1]);
+        if (u.protocol !== 'http:' && u.protocol !== 'https:') continue;
+        if (u.hostname.toLowerCase() !== originHost) continue;
+        declaredSet.add(u.toString());
+      } catch {
+        // ignore invalid Sitemap URL
       }
     }
+    declaredSitemaps.push(...declaredSet);
+    for (const smUrl of declaredSitemaps) {
+      await walk(smUrl, 0, true);
+    }
   }
-  return { status: foundSitemap ? 'ok' : 'unchecked', selectedUrls: [...urls].sort() };
+
+  // Fallback to standard paths only when robots.txt declared no reachable valid sitemaps
+  if (!foundSitemap) {
+    await walk(`${baseUrl}/sitemap-index.xml`, 0, true);
+    if (urls.size === 0) await walk(`${baseUrl}/sitemap.xml`, 0, true);
+  }
+
+  return {
+    status: foundSitemap ? 'ok' : 'unchecked',
+    selectedUrls: [...urls].sort(),
+    allLocs: [...allLocsSet],
+    homepageInSitemap,
+    xmls,
+    declaredSitemaps,
+    topLevelSitemaps,
+  };
 }
 
 function printHumanChecks(header, results) {
@@ -935,8 +1938,10 @@ function printHumanChecks(header, results) {
 async function main() {
   const urlArg = process.argv.find((a) => a.startsWith('--url='));
   const jsonOutput = process.argv.includes('--json');
+  const skipExternalLinks = process.argv.includes('--skip-external-links');
+  const trafficArg = process.argv.find((a) => a.startsWith('--traffic-json='));
   if (!urlArg) {
-    console.error('Usage: node 2-pages/check-site-crawl.mjs --url=<https://example.com.au> [--target=astro-fleet|directories] [--delay-ms=500] [--max-pages=0] [--timeout-ms=15000] [--json]');
+    console.error('Usage: node 2-pages/check-site-crawl.mjs --url=<https://example.com.au> [--target=astro-fleet|directories] [--delay-ms=500] [--max-pages=0] [--timeout-ms=15000] [--traffic-json=<path>] [--skip-external-links] [--json]');
     process.exit(2);
   }
   const targetArg = process.argv.find((a) => a.startsWith('--target='));
@@ -955,18 +1960,23 @@ async function main() {
     console.error(`Invalid --timeout-ms="${timeoutArg.slice('--timeout-ms='.length)}". Expected a non-negative integer.`);
     process.exit(2);
   }
+  let trafficByUrl = null;
+  if (trafficArg) {
+    const trafficPath = trafficArg.slice('--traffic-json='.length);
+    trafficByUrl = JSON.parse(fs.readFileSync(trafficPath, 'utf8'));
+  }
   const baseUrl = new URL(urlArg.slice('--url='.length)).origin;
   const originHost = new URL(baseUrl).hostname.toLowerCase();
   const sleep = () => (delayMs > 0 ? new Promise((r) => setTimeout(r, delayMs)) : Promise.resolve());
 
   const homeRaw = await fetchFollowManual(`${baseUrl}/`, { timeoutMs });
   const homepage = homeRaw.ok
-    ? { ...homeRaw, status: 'checked', ...extractPageCrawlSignals(homeRaw.text, homeRaw.finalUrl, originHost, { target }) }
-    : { ...homeRaw, status: 'unchecked', outboundInternalLinks: [] };
+    ? { ...homeRaw, status: 'checked', ...extractPageCrawlSignals(homeRaw.text, homeRaw.finalUrl, originHost, { target, headers: homeRaw.headers }) }
+    : { ...homeRaw, status: 'unchecked', outboundInternalLinks: [], outboundExternalLinks: [] };
 
   const sitemap = homeRaw.ok
     ? await discoverSitemapUrls(baseUrl, originHost, sleep, { timeoutMs })
-    : { status: 'unchecked', selectedUrls: [] };
+    : { status: 'unchecked', selectedUrls: [], allLocs: [], homepageInSitemap: false, xmls: [], declaredSitemaps: [], topLevelSitemaps: [] };
   const targetUrls = maxPages > 0 ? sitemap.selectedUrls.slice(0, maxPages) : sitemap.selectedUrls;
   const truncated = maxPages > 0 && sitemap.selectedUrls.length > maxPages;
   const pages = [];
@@ -975,16 +1985,20 @@ async function main() {
     const raw = await fetchFollowManual(pageUrl, { timeoutMs });
     pages.push(
       raw.ok
-        ? { ...raw, status: 'checked', ...extractPageCrawlSignals(raw.text, raw.finalUrl, originHost, { target }) }
-        : { ...raw, status: 'unchecked', outboundInternalLinks: [] },
+        ? { ...raw, status: 'checked', ...extractPageCrawlSignals(raw.text, raw.finalUrl, originHost, { target, headers: raw.headers }) }
+        : { ...raw, status: 'unchecked', outboundInternalLinks: [], outboundExternalLinks: [] },
     );
   }
 
   const fetched = new Set([homepage.url, homepage.finalUrl, ...pages.flatMap((p) => [p.url, p.finalUrl])]);
   const extraTargets = new Set();
+  const externalTargets = new Set();
   for (const p of [homepage, ...pages]) {
     for (const link of p.outboundInternalLinks || []) {
       if (!fetched.has(link)) extraTargets.add(link);
+    }
+    for (const ext of p.outboundExternalLinks || []) {
+      externalTargets.add(ext);
     }
   }
   const extraLinks = [];
@@ -999,12 +2013,23 @@ async function main() {
     extraLinks.push({ ...raw, text: '', outboundInternalLinks });
   }
 
+  let externalLinks = undefined;
+  if (!skipExternalLinks) {
+    externalLinks = [];
+    for (const extUrl of [...externalTargets].sort()) {
+      await sleep();
+      externalLinks.push(await probeExternalLink(extUrl, { timeoutMs }));
+    }
+  }
+
   const results = evaluateSiteCrawlChecks({
     baseUrl,
     homepage,
     sitemap: { ...sitemap, truncated },
     pages,
     extraLinks,
+    externalLinks,
+    trafficByUrl,
     target,
     maxPages,
   });

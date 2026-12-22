@@ -1,13 +1,14 @@
 {
   "layer": "3-agent-first",
-  "version": "0.5.0",
+  "version": "0.7.0",
   "checks": [
     {
       "id": "AGENT-01",
       "name": "llms-txt-present",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Ensures /llms.txt exists, returns HTTP 200, and provides a substantive plain-text/Markdown curated site index (>=50 chars, Markdown H1 plus H2/link/bullet structure, not HTML) for AI agents (low-cost Astro build hygiene only; not an AI search ranking lever).",
-      "source": "D-20261220-008 / N-2026-1201-008 / Gemini Catalogue §3.3 / N-2026-1221-051",
+      "guards": "Ensures /llms.txt exists, returns HTTP 200, and provides a substantive plain-text/Markdown curated site index (>=50 chars, Markdown H1 plus H2/link/bullet structure, not HTML) for AI agents (low-cost Astro build hygiene only; not an AI search ranking lever). Counting unit: /llms.txt validation violations per origin.",
+      "counting_unit": "/llms.txt validation violations per origin",
+      "source": "D-20261220-008 / N-2026-1201-008 / Gemini Catalogue §3.3 / N-2026-1221-051 / N-2026-1222-131",
       "how_tested": "Automated HTTP GET /llms.txt check in 3-agent-first/check-agent-first.mjs asserting status 200, text/plain or text/markdown base MIME, >=50 chars, H1 heading, and Markdown structure (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs",
       "verified": "2026-12-20 — Google Search Central / John Mueller: llms.txt is ignored by Google Search and compared to meta keywords; no major LLM provider commits to reading it in crawler docs."
@@ -16,8 +17,9 @@
       "id": "AGENT-02",
       "name": "structured-data-jsonld",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Ensures valid application/ld+json structured data (Schema.org v30.1 / JSON-LD 1.1) is embedded in public HTML for AI discovery and citation. Lead-gen sites emit MovingCompany, Organization, Service, Offer (ISO 8601 dates, numeric prices + priceCurrency: \"AUD\"), AreaServed, WebSite, BreadcrumbList; directories emit Campground, TouristAttraction, Place, PostalAddress, GeoCoordinates, ItemList, CollectionPage (genuine third-party Review/AggregateRating eligible for Google snippets, whereas self-serving own-business Review/AggregateRating is ineligible). Include Agent-First action types where applicable (PotentialAction, SearchAction, ReserveAction). Drop retired HowTo; keep FAQPage only where it mirrors real visible Q&A for agent/LLM clarity — never to chase Google rich results.",
-      "source": "N-2026-1201-008 / N-2026-1219-142 (Portal Build Standard C) / Gemini Catalogue §2.1, §3.7",
+      "guards": "Ensures valid application/ld+json structured data (Schema.org v30.1 / JSON-LD 1.1) is embedded in public HTML for AI discovery and citation. Lead-gen sites emit MovingCompany, Organization, Service, Offer (ISO 8601 dates, numeric prices + priceCurrency: \"AUD\"), AreaServed, WebSite, BreadcrumbList; directories emit Campground, TouristAttraction, Place, PostalAddress, GeoCoordinates, ItemList, CollectionPage (genuine third-party Review/AggregateRating eligible for Google snippets, whereas self-serving own-business Review/AggregateRating is ineligible). Drop retired HowTo; keep FAQPage only where it mirrors real visible Q&A for agent/LLM clarity — never to chase Google rich results. Counting unit: invalid or @type-less JSON-LD <script> blocks per homepage (1 fault if 0 blocks exist).",
+      "counting_unit": "invalid or @type-less JSON-LD <script> blocks per homepage (1 fault if 0 blocks exist)",
+      "source": "N-2026-1201-008 / N-2026-1219-142 (Portal Build Standard C) / Gemini Catalogue §2.1, §3.7 / N-2026-1222-131",
       "how_tested": "Automated parse of comment-stripped <script type=\"application/ld+json\"> (accepting ; charset=utf-8) asserting at least one Schema.org entity with non-empty @type (rejecting {} and empty @graph) in 3-agent-first/check-agent-first.mjs (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs",
       "verified": "2026-12-20 — Google Search Central: Google completely removed FAQPage rich results globally on 7 May 2026 (GSC/Rich Results Test/docs removed June 2026; API terminated Aug 2026)."
@@ -26,8 +28,9 @@
       "id": "AGENT-03",
       "name": "robots-and-sitemap-discoverable",
       "applies_to": ["astro-fleet", "directories", "laravel-api"],
-      "guards": "Ensures /robots.txt (RFC 9309) is reachable, declares at least one Sitemap URL (Sitemaps v0.9) on public sites, and explicitly separates AI search/retrieval bots (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User, Googlebot, Applebot) from model-training tokens (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot, Meta-ExternalAgent). Ensure WAF/CDN rules do not return 403 to verified vendor IP ranges.",
-      "source": "N-2026-1201-008 / N-2026-1219-142 / Gemini Catalogue §2.5, §2.6, §3.5",
+      "guards": "Ensures /robots.txt (RFC 9309) is reachable, declares at least one Sitemap URL (Sitemaps v0.9) on public sites, and explicitly separates AI search/retrieval bots (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User, Googlebot, Applebot) from model-training tokens (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot, Meta-ExternalAgent). Ensure WAF/CDN rules do not return 403 to verified vendor IP ranges. Counting unit: blocked AI search bot tokens + missing Sitemap directive per origin.",
+      "counting_unit": "blocked AI search bot tokens + missing Sitemap directive per origin",
+      "source": "N-2026-1201-008 / N-2026-1219-142 / Gemini Catalogue §2.5, §2.6, §3.5 / N-2026-1222-131",
       "how_tested": "Automated HTTP GET /robots.txt check in 3-agent-first/check-agent-first.mjs implementing RFC 9309 group selection (explicit bot group else User-agent: * wildcard) and Allow/Disallow precedence on '/' (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs"
     },
@@ -35,8 +38,9 @@
       "id": "AGENT-04",
       "name": "api-first-and-static-html",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Ensures core facts, prices, and alerts render in plain static HTML (not client-only JS/canvas) and machine-readable endpoints are exposed.",
-      "source": "N-2026-1127-006 (agent-first-contract.md) / D-20261220-008",
+      "guards": "Ensures core facts, prices, and alerts render in plain static HTML (not client-only JS/canvas) and machine-readable endpoints are exposed. Counting unit: thin static <body> text failures per homepage (0 or 1; char length reported in evidence).",
+      "counting_unit": "thin static <body> text failures per homepage (0 or 1)",
+      "source": "N-2026-1127-006 (agent-first-contract.md) / D-20261220-008 / N-2026-1222-131",
       "how_tested": "Automated check that static <body> HTML text (stripping <head>, comments, <script>, <style>, <noscript>, and <template>) exceeds 500 chars without JS hydration (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs"
     },
@@ -44,9 +48,10 @@
       "id": "AGENT-05",
       "name": "mcp-stateless-streamable-http",
       "applies_to": ["directories", "laravel-api"],
-      "guards": "Exposes Laravel quote/availability/booking & directory search as stateless Streamable HTTP MCP servers (POST /mcp, JSON-RPC 2.0, JSON Schema 2020-12). Authenticated remote servers use OAuth 2.1 + PKCE + RFC 9728 Protected Resource Metadata; public servers publish to registry.modelcontextprotocol.io verified via /.well-known/mcp-registry-auth.",
-      "source": "Gemini Catalogue §3.1 (Model Context Protocol)",
-      "how_tested": "curl tests against POST /mcp (tools/list, tools/call); JSON Schema 2020-12 validation; Redocly CLI introspect-mcp --check; MCP Registry domain auth check.",
+      "guards": "Exposes Laravel quote/availability/booking & directory search as stateless Streamable HTTP MCP servers (POST /mcp, JSON-RPC 2.0, JSON Schema 2020-12, Mcp-Method/Mcp-Name headers). Requirements split by mode: (a) authenticated/operator servers enforce Sanctum or OAuth 2.1 + PKCE + RFC 9728 Protected Resource Metadata; (b) public unauthenticated servers publish to registry.modelcontextprotocol.io verified via /.well-known/mcp-registry-auth and expose read-only/consent-gated tools only. Note: Redocly `introspect-mcp --check` is experimental and informational, not sole CI gate. Counting unit: MCP endpoint or protocol compliance failures per MCP server.",
+      "counting_unit": "MCP endpoint or protocol compliance failures per MCP server",
+      "source": "Gemini Catalogue §3.1 (Model Context Protocol) / N-2026-1222-125 / N-2026-1222-131",
+      "how_tested": "curl/automated tests against POST /mcp (tools/list, tools/call, auth mode checks); JSON Schema 2020-12 validation; MCP Registry domain auth check for public servers; optional experimental Redocly `introspect-mcp --check`.",
       "runnable": null,
       "verified": "2026-12-20 — modelcontextprotocol.io / aaif.io / linuxfoundation.org: Donated by Anthropic to the Agentic AI Foundation (AAIF) under the Linux Foundation; latest major spec revision is 2026-07-28 (stateless Streamable HTTP core, Mcp-Method/Mcp-Name headers; 2025-11-25 prior baseline)."
     },
@@ -54,8 +59,9 @@
       "id": "AGENT-06",
       "name": "markdown-for-agents",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Returns clean Markdown (Content-Type: text/markdown; Vary: Accept; x-markdown-tokens header) with YAML frontmatter and Schema.org JSON-LD preserved in a fenced code block when clients send Accept: text/markdown, via Cloudflare Agent Readiness or static Astro .md twins.",
-      "source": "Gemini Catalogue §3.2 (Cloudflare Markdown for Agents)",
+      "guards": "Returns clean Markdown (Content-Type: text/markdown; Vary: Accept; x-markdown-tokens header) with YAML frontmatter and Schema.org JSON-LD preserved in a fenced code block when clients send Accept: text/markdown, via Cloudflare Agent Readiness or static Astro .md twins. Counting unit: Accept: text/markdown negotiation violations per origin.",
+      "counting_unit": "Accept: text/markdown negotiation violations per origin",
+      "source": "Gemini Catalogue §3.2 (Cloudflare Markdown for Agents) / N-2026-1222-131",
       "how_tested": "Automated check in 3-agent-first/check-agent-first.mjs sending Accept: text/markdown and asserting content-type: text/markdown, RFC 9110 Vary containing Accept or *, and non-empty non-HTML Markdown body (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs"
     },
@@ -63,17 +69,19 @@
       "id": "AGENT-07",
       "name": "openapi-and-json-schema",
       "applies_to": ["laravel-api"],
-      "guards": "Maintains OpenAPI 3.1/3.2 + JSON Schema Draft 2020-12 as the single source of truth for the Laravel API.",
-      "source": "Gemini Catalogue §3.4 (OpenAPI 3.2 / JSON Schema 2020-12)",
-      "how_tested": "npx @redocly/cli lint openapi.yaml + score in PR CI.",
+      "guards": "Maintains OpenAPI 3.1/3.2 + JSON Schema Draft 2020-12 as the single source of truth for the Laravel API, served at `/openapi.json` (primary committed discovery path per D-20261222-004). Requires 0 Redocly lint errors and Redocly agent-readiness score >= 80/100. Counting unit: OpenAPI lint errors and schema violations per API specification.",
+      "counting_unit": "OpenAPI lint errors and schema violations per API specification",
+      "source": "Gemini Catalogue §3.4 (OpenAPI 3.2 / JSON Schema 2020-12) / D-20261222-004 / N-2026-1222-125 / N-2026-1222-131",
+      "how_tested": "npx @redocly/cli lint /openapi.json (0 errors) + Redocly score >= 80/100 in PR CI.",
       "runnable": null
     },
     {
       "id": "AGENT-08",
       "name": "rfc-9727-api-catalog",
       "applies_to": ["astro-fleet", "directories", "laravel-api"],
-      "guards": "Publishes an RFC 9264 Linkset JSON document at /.well-known/api-catalog on the Laravel API domain AND across the 24 Astro domains pointing back to the shared quote/directory APIs, OpenAPI, MCP, docs, and status endpoints, including the RFC 9727 Link header.",
-      "source": "Gemini Catalogue §3.4 (IETF RFC 8615 / RFC 9727)",
+      "guards": "Publishes an RFC 9264 Linkset JSON document at /.well-known/api-catalog on the Laravel API domain AND across the Astro domains pointing back to the shared quote/directory APIs, OpenAPI, MCP, docs, and status endpoints, including the RFC 9727 Link header. Counting unit: /.well-known/api-catalog validation violations per origin.",
+      "counting_unit": "/.well-known/api-catalog validation violations per origin",
+      "source": "Gemini Catalogue §3.4 (IETF RFC 8615 / RFC 9727) / N-2026-1222-131",
       "how_tested": "Automated check in 3-agent-first/check-agent-first.mjs against /.well-known/api-catalog asserting 200 OK, application/linkset+json, at least one RFC 9264 linkset entry with anchor + relation href, and RFC 9727 Link header rel=\"api-catalog\" on /.well-known/api-catalog or homepage (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs",
       "verified": "2026-12-20 — datatracker.ietf.org / rfc-editor.org: RFC 9727 (Standards Track, June 2025) specifies /.well-known/api-catalog returning application/linkset+json (RFC 9264) with service-desc, service-doc, service-meta, status, and api-catalog link relations."
@@ -82,8 +90,9 @@
       "id": "AGENT-09",
       "name": "cloudflare-content-signal",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Explicitly sets Content-Signal in robots.txt (search=yes, ai-input=yes, ai-train=yes|no, use=reference) on Cloudflare zones rather than relying on Cloudflare's restrictive default.",
-      "source": "Gemini Catalogue §3.5 (Cloudflare Content-Signal)",
+      "guards": "Explicitly sets Content-Signal in robots.txt (search=yes, ai-input=yes, ai-train=yes|no; optional use=reference is a Cloudflare extension, not part of core contentsignals.org) rather than relying on Cloudflare's restrictive default. Counting unit: Content-Signal policy violations per origin.",
+      "counting_unit": "Content-Signal policy violations per origin",
+      "source": "Gemini Catalogue §3.5 (Cloudflare Content-Signal) / N-2026-1222-125 / N-2026-1222-131",
       "how_tested": "Automated check in 3-agent-first/check-agent-first.mjs verifying a single User-agent: * group declares both search=yes and ai-input=yes with zero search=no or ai-input=no overrides in wildcard or AI search bot groups (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs",
       "verified": "2026-12-20 — developers.cloudflare.com (Managed robots.txt / Content Signals Policy): Cloudflare's default managed block sets search=yes, ai-train=no and leaves ai-input unassigned/omitted unless explicitly overridden."
@@ -92,19 +101,21 @@
       "id": "AGENT-10",
       "name": "web-bot-auth-rfc9421",
       "applies_to": ["astro-fleet", "directories", "laravel-api"],
-      "guards": "Enables verified Signed Agent allow-rules (RFC 9421 + Signature-Agent) at WAF/CDN so legitimate user-directed AI agents bypass CAPTCHAs and 403s.",
-      "source": "Gemini Catalogue §3.5 (IETF RFC 9421 / Web Bot Auth)",
-      "how_tested": "Cloudflare Bot/Radar logs for Signed Agent verification.",
+      "guards": "Enables verified Signed Agent allow-rules (RFC 9421 + Signature-Agent) at Cloudflare WAF/CDN on Cloudflare-proxied zones so legitimate user-directed AI agents bypass CAPTCHAs and 403s. Non-Cloudflare Vercel/Netlify zones are N/A unless fronted by an RFC 9421 verifier. Counting unit: missing or misconfigured Signed Agent allow-rules per Cloudflare-proxied zone.",
+      "counting_unit": "missing or misconfigured Signed Agent allow-rules per Cloudflare-proxied zone",
+      "source": "Gemini Catalogue §3.5 (IETF RFC 9421 / Web Bot Auth) / N-2026-1222-125 / N-2026-1222-131",
+      "how_tested": "Inspect Cloudflare WAF zone ruleset config to verify Signed Agent RFC 9421 allow/skip rule is enabled and active on every Cloudflare-proxied zone (report N/A on direct Vercel/Netlify origins).",
       "runnable": null
     },
     {
       "id": "AGENT-11",
       "name": "agents-md-in-repos",
       "applies_to": ["astro-fleet", "directories", "laravel-api"],
-      "guards": "Maintains a repo-root AGENTS.md (Linux Foundation AAIF) in all Astro, directory-engine, and Laravel Git repos documenting build, test, lint, and architecture rules.",
-      "source": "Gemini Catalogue §3.8 (AGENTS.md)",
-      "how_tested": "Check for AGENTS.md at repo root in CI/PRs.",
-      "runnable": null
+      "guards": "Maintains a non-empty repo-root AGENTS.md (Linux Foundation AAIF) in all active gated Astro, directory-engine, Laravel, and fleet-platform Git repos (incl. standards, bossman-v3, bossman-brain, movinghome-platform, scout) documenting build, test, lint, and architecture rules. Reads repo-local standards.pin.json when fleet-registry.json omits standardsPin, and reports missing local checkout directories as status=\"unchecked\" (never fake FAIL). Counting unit: checked repositories missing a non-empty root AGENTS.md (unchecked missing local directories reported separately).",
+      "counting_unit": "checked repositories missing a non-empty root AGENTS.md (unchecked missing local directories reported separately)",
+      "source": "Gemini Catalogue §3.8 (AGENTS.md) / N-2026-1222-125 / N-2026-1222-131",
+      "how_tested": "Automated repo-root AGENTS.md presence & non-whitespace check in 3-agent-first/check-agent-first.mjs (--repo=..., --registry=... --repos-root=..., or evaluateRepoAgentChecks; repo standards.pin.json fallback; missing dir -> unchecked; emits evidence[]).",
+      "runnable": "3-agent-first/check-agent-first.mjs"
     }
   ],
   "watch": [
@@ -173,8 +184,8 @@
     {
       "id": "ai-plugin-json",
       "name": "Legacy /.well-known/ai-plugin.json",
-      "reason": "Deprecated/sunset with ChatGPT Plugins; superseded by MCP + RFC 9727 api-catalog + OpenAPI 3.2.",
-      "source": "Gemini Catalogue §3.8"
+      "reason": "Deprecated/sunset with ChatGPT Plugins; superseded by MCP + RFC 9727 api-catalog + OpenAPI 3.2 (permanently excluded per D-20261222-004).",
+      "source": "Gemini Catalogue §3.8 / D-20261222-004"
     },
     {
       "id": "agents-txt",

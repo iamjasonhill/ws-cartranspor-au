@@ -6,8 +6,116 @@
 
 import { pathToFileURL } from 'node:url';
 
-export const STANDARDS_VERSION = '0.5.0';
+export const STANDARDS_VERSION = '0.7.0';
 const VALID_TARGETS = new Set(['astro-fleet', 'directories', 'laravel-api']);
+const NON_CAR_VERTICALS = new Set([
+  'household',
+  'removals',
+  'removals-backloading',
+  'insurance',
+  'none',
+  'non-car',
+]);
+const PAGE07_CARRIER_PATTERNS = [
+  { label: 'Prixcar', regex: /\bprixcar\b/gi },
+  { label: 'CEVA', regex: /\bceva(?:\s+logistics)?\b/gi },
+  { label: 'Autocare', regex: /\bautocare\b/gi },
+  { label: 'La Car Carriers', regex: /\bla\s+car\s+carriers\b/gi },
+  { label: 'Patrick Auto', regex: /\bpatrick\s+auto(?:care|motive)?\b/gi },
+  { label: 'Carways', regex: /\bcarways\b/gi },
+  { label: 'Finemores', regex: /\bfinemores?\b/gi },
+  {
+    label: 'Toll',
+    regex:
+      /\btoll\s+(?:car\s+carrying|group|logistics|transport|freight|automotive|priority|ipec|global|holdings|carriers?)\b/gi,
+  },
+  {
+    label: 'Toll',
+    regex:
+      /(?:via|with|by|from|through|using|carrier|partner(?:ed)?\s+with|booked\s+with|shipped\s+(?:with|by|via))\s+(Toll)\b/g,
+    captureGroup: 1,
+  },
+  { label: 'TNT', regex: /\btnt\b/gi, isTntGuarded: true },
+  { label: 'Car Carrying Corp', regex: /\bcar\s+carrying\s+corp\b/gi },
+  { label: 'Seaway Auto', regex: /\bseaway\s+auto(?:motive)?\b/gi },
+];
+const PAGE07_TNT_NON_CARRIER_RE =
+  /\b(?:explosives?|dynamite|blast(?:ing)?|bomb|fireworks?|minecraft|trinitrotoluene|tv|television|channel|network|drama|series)\b/i;
+const PAGE07_TNT_CARRIER_CONTEXT_RE =
+  /\b(?:express|freight|logistics|transport|carrier|depot|dispatch(?:ed)?|deliver(?:y|ed)?|ship(?:ped|ping)?|fedex|book(?:ed)?|auto|vehicle|car|haul)\b/i;
+const PAGE07_TECHNICAL_MARKUP_PREFIX_RE =
+  /(?:html|xml|svg|json-?ld|schema(?:\.org)?|semantic|page|microdata|rdfa|markdown|structured|valid|clean|wordpress|template|rich|heading)\s+$/i;
+const PAGE07_MARGIN_PATTERNS = [
+  { label: 'mark-up', regex: /\bmark[\s-]+up\b/gi },
+  { label: 'markup', regex: /\bmarkup\b/gi, skipIfPrecededByTechnical: true },
+  { label: 'wholesale pricing', regex: /\bwholesale\s+(?:rate|rates|price|prices|pricing|cost|costs)\b/gi },
+];
+const PAGE07_MARGIN_SAFE_AFTER_RE =
+  /^\s+of\s+(?:error|safety|time|tolerance|comfort|flexibility)\b/i;
+const PAGE07_MARGIN_SAFE_BEFORE_RE =
+  /\b(?:safety|buffer|time|schedule|css|page|print|top|bottom|left|right|outer|inner|vertical|horizontal|clearance|passing|road|lane|kerb|curb|winning|victory)\s+$/i;
+const PAGE07_MARGIN_SAFE_SCHEDULE_AFTER_RE =
+  /^\s+on\s+(?:booking\s+dates?|dates?|schedule|lead\s+times?|transit|delivery|pick-?up|drop-?off|timings?)\b/i;
+const PAGE07_MARGIN_COMMERCIAL_BEFORE_RE =
+  /\b(?:profit|our|my|company'?s|carrier|dealer|broker|trade|agency|commission|pricing|price|quote|wholesale|retail|added|extra|hidden|small|modest|built-?in|booking|service|admin(?:istration)?|handling|management|operator|platform|moving\s+cars|car\s+transport|company|business|gross|net|operating|sales|mark-?up|fee)\s+$/i;
+const PAGE07_MARGIN_VERB_BEFORE_RE =
+  /\b(?:include(?:s|d|ing)?|add(?:s|ed|ing)?|charge(?:s|d|ing)?|apply(?:ing)?|with|plus|covers?|contains?)\s+(?:a\s+|an\s+|our\s+|the\s+)?(?:[a-z0-9'&-]+\s+){0,3}$/i;
+const PAGE07_MARGIN_COMMERCIAL_AFTER_RE =
+  /^\s+(?:(?:and|&|\+)\s+(?:gst|tax|fees?|charges?|commission|mark-?up)\b|(?:(?:is|are|was|were)\s+)?(?:built[\s-]?in|included|added|applied|charged|baked[\s-]?in)\b|on\s+(?!error\b|booking\s+dates?\b|dates?\b|schedule\b|lead\s+times?\b|transit\b|delivery\b|pick-?up\b|drop-?off\b|timings?\b)|above\b|over\b|of\s+(?:\$\s*\d|\d+\s*%))/i;
+const PAGE07_JSONLD_SKIP_KEYS = new Set(['@context', '@type', '@id', 'url', 'sameAs', 'image', 'logo']);
+
+function findCommercialMarginMatches(text) {
+  const hits = [];
+  const re = /\bmargins?\b/gi;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const idx = m.index;
+    const before = text.slice(Math.max(0, idx - 60), idx);
+    const after = text.slice(idx + m[0].length, Math.min(text.length, idx + m[0].length + 60));
+
+    if (PAGE07_MARGIN_SAFE_AFTER_RE.test(after)) continue;
+    if (PAGE07_MARGIN_SAFE_BEFORE_RE.test(before)) continue;
+    if (
+      PAGE07_MARGIN_SAFE_SCHEDULE_AFTER_RE.test(after) &&
+      !PAGE07_MARGIN_COMMERCIAL_BEFORE_RE.test(before)
+    ) {
+      continue;
+    }
+
+    const isCommercial =
+      PAGE07_MARGIN_COMMERCIAL_BEFORE_RE.test(before) ||
+      PAGE07_MARGIN_VERB_BEFORE_RE.test(before) ||
+      PAGE07_MARGIN_COMMERCIAL_AFTER_RE.test(after);
+    if (!isCommercial) continue;
+
+    hits.push({ index: idx, term: m[0] });
+  }
+  return hits;
+}
+
+function collectJsonLdStrings(node, out) {
+  if (node === null || node === undefined) return;
+  if (typeof node === 'string') {
+    const trimmed = node.trim();
+    if (trimmed && !/^https?:\/\/\S+$/i.test(trimmed)) out.push(trimmed);
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) collectJsonLdStrings(item, out);
+    return;
+  }
+  if (typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) {
+      if (PAGE07_JSONLD_SKIP_KEYS.has(k)) continue;
+      collectJsonLdStrings(v, out);
+    }
+  }
+}
+
+function isCarVertical(vertical) {
+  const norm = String(vertical || 'car').trim().toLowerCase();
+  return !NON_CAR_VERTICALS.has(norm);
+}
 const SINGLE_VALUED_OG_KEYS = ['og:title', 'og:type', 'og:url', 'og:locale', 'og:description'];
 const REDUNDANT_TWITTER_KEYS = new Set([
   'twitter:title',
@@ -380,6 +488,7 @@ export function evaluatePageChecks({
   expectNoindex = false,
   ogImageCheck = null,
   allowCrossDomainCanonical = false,
+  vertical = 'car',
 } = {}) {
   if (!VALID_TARGETS.has(target)) {
     throw new Error(`Invalid target "${target}". Expected one of: ${[...VALID_TARGETS].join(', ')}`);
@@ -599,6 +708,131 @@ export function evaluatePageChecks({
           ...missingAlt.map((t) => ({ kind: 'snippet', value: truncate(t.raw) })),
         ],
   });
+
+  // PAGE-07: no carrier names or margin/mark-up copy on public car-site pages (D-20261219-048)
+  if (target === 'astro-fleet' && !expectNoindex && isCarVertical(vertical)) {
+    const visibleHtml = cleanHtml.replace(/<template\b[^>]*>[\s\S]*?<\/template>/gi, ' ');
+    const visibleText = decodeHtmlEntities(visibleHtml.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+    const scanScopes = [{ scope: 'body', text: visibleText }];
+    const metaDescTexts = metas
+      .filter((m) => (m.name || '').toLowerCase() === 'description')
+      .map((m) => decodeHtmlEntities(m.content || '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    const seenDesc = new Set();
+    for (const text of metaDescTexts) {
+      seenDesc.add(text);
+      scanScopes.push({ scope: 'meta description', text });
+    }
+    const ogDescTexts = metas
+      .filter((m) => (m.property || '').toLowerCase() === 'og:description')
+      .map((m) => decodeHtmlEntities(m.content || '').replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    for (const text of ogDescTexts) {
+      if (!seenDesc.has(text)) scanScopes.push({ scope: 'og:description', text });
+    }
+
+    // Scan img alt attributes
+    for (const imgTag of extractStartTags(visibleHtml, 'img')) {
+      const altText = decodeHtmlEntities(imgTag.attrs.alt || '').replace(/\s+/g, ' ').trim();
+      if (altText) scanScopes.push({ scope: 'img alt', text: altText });
+    }
+
+    // Scan aria-label and title attributes on visible elements
+    const allTagRe = /<[a-zA-Z][\w:-]*(?=[\s/>])/g;
+    let tm;
+    while ((tm = allTagRe.exec(visibleHtml)) !== null) {
+      const end = findTagEnd(visibleHtml, tm.index + tm[0].length);
+      if (end === -1) break;
+      const attrs = parseAttributes(visibleHtml.slice(tm.index, end));
+      const ariaLabel = decodeHtmlEntities(attrs['aria-label'] || '').replace(/\s+/g, ' ').trim();
+      if (ariaLabel) scanScopes.push({ scope: 'aria-label', text: ariaLabel });
+      const titleAttr = decodeHtmlEntities(attrs.title || '').replace(/\s+/g, ' ').trim();
+      if (titleAttr) scanScopes.push({ scope: 'title attr', text: titleAttr });
+      allTagRe.lastIndex = end;
+    }
+
+    // Scan human-readable string values in application/ld+json blocks
+    const ldBlocks = extractScriptBlocks(rawHtml).filter(
+      (b) => baseMimeType(b.attrs.type) === 'application/ld+json',
+    );
+    for (const block of ldBlocks) {
+      try {
+        const parsed = JSON.parse(block.content);
+        const ldStrings = [];
+        collectJsonLdStrings(parsed, ldStrings);
+        for (const str of ldStrings) {
+          scanScopes.push({ scope: 'json-ld', text: decodeHtmlEntities(str).replace(/\s+/g, ' ').trim() });
+        }
+      } catch {
+        // invalid JSON-LD is checked by AGENT-02
+      }
+    }
+
+    const matches = [];
+    const seenMatches = new Set();
+    const recordMatch = (scope, text, label, term, index) => {
+      const dedupeKey = `${scope}|${label}|${index}|${term.toLowerCase()}`;
+      if (seenMatches.has(dedupeKey)) return;
+      seenMatches.add(dedupeKey);
+      const start = Math.max(0, index - 25);
+      const end = Math.min(text.length, index + term.length + 25);
+      matches.push({
+        scope,
+        label,
+        term,
+        snippet: text.slice(start, end).trim(),
+      });
+    };
+
+    const allPatterns = [...PAGE07_CARRIER_PATTERNS, ...PAGE07_MARGIN_PATTERNS];
+    for (const { scope, text } of scanScopes) {
+      if (!text) continue;
+      for (const rule of allPatterns) {
+        rule.regex.lastIndex = 0;
+        let m;
+        while ((m = rule.regex.exec(text)) !== null) {
+          if (rule.skipIfPrecededByTechnical) {
+            const prefix = text.slice(Math.max(0, m.index - 35), m.index);
+            if (PAGE07_TECHNICAL_MARKUP_PREFIX_RE.test(prefix)) continue;
+          }
+          const matchedTerm = rule.captureGroup ? m[rule.captureGroup] : m[0];
+          const matchIndex = rule.captureGroup ? m.index + m[0].lastIndexOf(matchedTerm) : m.index;
+          if (rule.isTntGuarded) {
+            const windowText = text.slice(
+              Math.max(0, matchIndex - 45),
+              Math.min(text.length, matchIndex + matchedTerm.length + 45),
+            );
+            if (PAGE07_TNT_NON_CARRIER_RE.test(windowText)) continue;
+            const isAllCaps = matchedTerm === 'TNT';
+            if (!isAllCaps && !PAGE07_TNT_CARRIER_CONTEXT_RE.test(windowText)) continue;
+          }
+          recordMatch(scope, text, rule.label, matchedTerm, matchIndex);
+        }
+      }
+      for (const cm of findCommercialMarginMatches(text)) {
+        recordMatch(scope, text, 'commercial margin', cm.term, cm.index);
+      }
+    }
+
+    results.push({
+      id: 'PAGE-07',
+      pass: matches.length === 0,
+      detail:
+        matches.length === 0
+          ? '0 banned carrier names or commercial margin matches found'
+          : `Found ${matches.length} banned carrier/margin match(es): ${[...new Set(matches.map((x) => `${x.label} (${x.scope})`))].slice(0, 3).join(', ')}`,
+      evidence:
+        matches.length === 0
+          ? []
+          : [
+              { kind: 'count', value: `${matches.length} banned carrier/margin match(es)` },
+              ...matches.map((x) => ({
+                kind: 'snippet',
+                value: `[${x.scope}] ${x.label} ("${x.term}"): "...${truncate(x.snippet, 80)}..."`,
+              })),
+            ],
+    });
+  }
 
   // PAGE-08: Open Graph & single twitter:card (public pages only; skip when expectNoindex || laravel-api)
   if (!expectNoindex && target !== 'laravel-api') {
@@ -902,7 +1136,7 @@ async function main() {
   const urlArg = process.argv.find((a) => a.startsWith('--url='));
   const jsonOutput = process.argv.includes('--json');
   if (!urlArg) {
-    console.error('Usage: node 2-pages/check-pages.mjs --url=<https://example.com> [--target=astro-fleet|directories|laravel-api] [--expect-noindex] [--json]');
+    console.error('Usage: node 2-pages/check-pages.mjs --url=<https://example.com> [--target=astro-fleet|directories|laravel-api] [--vertical=car|household] [--expect-noindex] [--json]');
     process.exit(2);
   }
 
@@ -912,6 +1146,8 @@ async function main() {
     console.error(`Invalid --target="${target}". Expected one of: ${[...VALID_TARGETS].join(', ')}`);
     process.exit(2);
   }
+  const verticalArg = process.argv.find((a) => a.startsWith('--vertical='));
+  const vertical = verticalArg ? verticalArg.slice('--vertical='.length) : 'car';
   const expectNoindex = process.argv.includes('--expect-noindex');
 
   const rawUrl = urlArg.slice('--url='.length);
@@ -944,6 +1180,7 @@ async function main() {
     target,
     expectNoindex,
     ogImageCheck,
+    vertical,
   });
 
   const failed = results.filter((r) => !r.pass).length;
@@ -961,8 +1198,9 @@ async function main() {
       ),
     );
   } else {
+    const verticalNote = target === 'astro-fleet' ? `, vertical=${vertical}` : '';
     printHumanChecks(
-      `Layer 2 (2-pages) check for ${finalUrl} [target=${target}${expectNoindex ? ', expect-noindex' : ''}]`,
+      `Layer 2 (2-pages) check for ${finalUrl} [target=${target}${verticalNote}${expectNoindex ? ', expect-noindex' : ''}]`,
       results,
     );
   }

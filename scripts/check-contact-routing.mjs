@@ -50,9 +50,12 @@ const prohibitedPlaceholderPhone = /\b(?:1300|1800|13)(?:[\s-]*X){3,6}\b/i;
 const scanPublicText = (directory, label) => {
   for (const path of collectFiles(directory)) {
     if (!/\.(?:astro|html?|json|txt|xml|svg|ts|js|css|md)$/i.test(path)) continue;
-    const contents = readFileSync(path, 'utf8')
+    const rawContents = readFileSync(path, 'utf8')
       .replaceAll('customer@example.com', '')
       .replaceAll('0400000000', '');
+    const contents = path.replaceAll('\\', '/').endsWith('/.well-known/security.txt')
+      ? rawContents.replace(/^Contact: mailto:security@movinghome\.com\.au\r?$/gm, '')
+      : rawContents;
     const phoneContents = path.endsWith('.css')
       ? [...contents.matchAll(/content\s*:\s*([^;}]+)/gi)].map((match) => match[1]).join(' ')
       : contents;

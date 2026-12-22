@@ -63,3 +63,48 @@ test('negative guard: Netlify hosting check fails if api-catalog Content-Type he
     fs.rmSync(tmpDist, { recursive: true, force: true });
   }
 });
+
+test('netlify.toml and functions/_middleware.ts keep /contact/ on-domain and 301 legacy aliases to it', () => {
+  const netlify = parseNetlifyToml(
+    fs.readFileSync(path.join(process.cwd(), 'netlify.toml'), 'utf8')
+  );
+  const mw = fs.readFileSync(path.join(process.cwd(), 'functions/_middleware.ts'), 'utf8');
+
+  assert.equal(
+    netlify.redirects.some((r) => r.from === '/contact/'),
+    false,
+    'netlify.toml must not redirect /contact/'
+  );
+  assert.equal(
+    netlify.redirects.some(
+      (r) =>
+        String(r.from || '').startsWith('/contact') &&
+        String(r.to || '').includes('quoting.cartransport.au/contact')
+    ),
+    false,
+    'netlify.toml must not redirect contact routes off-domain'
+  );
+  assert.equal(
+    /['"]\/contact\/['"]\s*:/.test(mw),
+    false,
+    'functions/_middleware.ts must not redirect /contact/'
+  );
+  assert.equal(
+    mw.includes('https://quoting.cartransport.au/contact'),
+    false,
+    'functions/_middleware.ts must not redirect contact routes off-domain'
+  );
+  for (const alias of [
+    '/contact',
+    '/contact-us',
+    '/contact-us/',
+    '/contact-page',
+    '/contact-page/',
+    '/contact-au',
+    '/contact-au/',
+  ]) {
+    const rule = netlify.redirects.find((r) => r.from === alias);
+    assert.equal(rule?.to, '/contact/', `netlify.toml ${alias} -> /contact/`);
+    assert.equal(rule?.status, 301, `netlify.toml ${alias} status 301`);
+  }
+});

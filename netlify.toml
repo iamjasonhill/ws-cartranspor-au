@@ -62,49 +62,43 @@
 
 [[redirects]]
   from = "/contact"
-  to = "https://quoting.cartransport.au/contact"
-  status = 301
-  force = true
-
-[[redirects]]
-  from = "/contact/"
-  to = "https://quoting.cartransport.au/contact"
+  to = "/contact/"
   status = 301
   force = true
 
 [[redirects]]
   from = "/contact-us"
-  to = "https://quoting.cartransport.au/contact"
+  to = "/contact/"
   status = 301
   force = true
 
 [[redirects]]
   from = "/contact-us/"
-  to = "https://quoting.cartransport.au/contact"
+  to = "/contact/"
   status = 301
   force = true
 
 [[redirects]]
   from = "/contact-page"
-  to = "https://quoting.cartransport.au/contact"
+  to = "/contact/"
   status = 301
   force = true
 
 [[redirects]]
   from = "/contact-page/"
-  to = "https://quoting.cartransport.au/contact"
+  to = "/contact/"
   status = 301
   force = true
 
 [[redirects]]
   from = "/contact-au"
-  to = "https://quoting.cartransport.au/contact"
+  to = "/contact/"
   status = 301
   force = true
 
 [[redirects]]
   from = "/contact-au/"
-  to = "https://quoting.cartransport.au/contact"
+  to = "/contact/"
   status = 301
   force = true
 

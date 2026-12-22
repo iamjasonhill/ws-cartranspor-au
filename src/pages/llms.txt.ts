@@ -7,11 +7,12 @@ export const GET: APIRoute = () => {
 
 ## Contact
 Website: https://cartransport.au
-Contact: https://quoting.cartransport.au/contact
+Contact: https://cartransport.au/contact/
 Quote system: https://quoting.cartransport.au/
 
 ## Key Pages
 - [Homepage](https://cartransport.au/): Main site entry point for Cartransport services.
+- [Contact page](https://cartransport.au/contact/): Contact Vehicle Transport Australia for enquiries, booking support, and callbacks.
 - [Agent/API documentation](https://cartransport.au/agents/): Human-readable guide for approved AI assistants and developers.
 - [Agent/API examples](https://cartransport.au/agents/examples/): Household and callback payload examples, plus the vehicle form handoff.
 - [XML sitemap](https://cartransport.au/sitemap.xml): Crawlable page inventory for search engines and agents.
@@ -21,7 +22,7 @@ Quote system: https://quoting.cartransport.au/
 ## Human Quote Flows
 - [Household quote form](https://quoting.cartransport.au/quote/household): Customer-facing household removal quote workflow.
 - [Vehicle quote form](https://quoting.cartransport.au/quote/vehicle): Customer-facing vehicle transport quote workflow.
-- [Contact page](https://quoting.cartransport.au/contact): Contact and callback entry point.
+- [Callback booking portal](https://quoting.cartransport.au/contact): Online callback scheduling and direct booking support.
 
 ## Agent/API Resources
 - [Markdown summary](https://cartransport.au/index.md): Agent-readable markdown summary of the marketing site and quote actions.

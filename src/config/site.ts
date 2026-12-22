@@ -15,10 +15,11 @@ export const site = {
       : 'Reliable car transport across Australia with interstate vehicle shipping, depot-to-depot, and door-to-door services.',
   destinations: {
     quote: 'https://quoting.cartransport.au/quote/vehicle',
-    contact: 'https://quoting.cartransport.au/contact',
+    contact: '/contact/',
     householdQuote: 'https://quoting.cartransport.au/quote/household',
     vehicleQuote: 'https://quoting.cartransport.au/quote/vehicle',
-    contactPage: 'https://quoting.cartransport.au/contact',
+    contactPage: '/contact/',
+    callbackPortal: 'https://quoting.cartransport.au/contact',
     bookingPage: 'https://quoting.cartransport.au/booking/create',
   },
   analytics: {
@@ -73,7 +74,7 @@ export const site = {
     { href: '/', label: 'Home' },
     { href: '/about/', label: 'About' },
     { href: '/blog/', label: 'Transport Guide' },
-    { href: 'https://quoting.cartransport.au/contact', label: 'Contact' },
+    { href: '/contact/', label: 'Contact' },
     { href: '/privacy/', label: 'Privacy Policy' },
     { href: '/terms/', label: 'Terms of Service' },
     { href: '/sitemap/', label: 'HTML Sitemap' },

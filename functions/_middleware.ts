@@ -9,7 +9,7 @@ interface PagesContext {
 }
 
 // Mirrors netlify.toml force=true redirects (Cloudflare Pages _redirects does not
-// override existing static files such as dist/contact/index.html).
+// override existing static files).
 const FORCED_REDIRECTS: Record<string, string> = {
   '/.well-known/ai-plugin.json': 'https://quoting.cartransport.au/.well-known/ai-plugin.json',
   '/quote-capability.json': 'https://quoting.cartransport.au/quote-capability.json',
@@ -19,14 +19,13 @@ const FORCED_REDIRECTS: Record<string, string> = {
   '/interstate-car-transport-with-personal-items/': '/services/interstate/',
   '/sitemap_index.xml': '/sitemap-index.xml',
   '/sitemap.xml': '/sitemap-index.xml',
-  '/contact': 'https://quoting.cartransport.au/contact',
-  '/contact/': 'https://quoting.cartransport.au/contact',
-  '/contact-us': 'https://quoting.cartransport.au/contact',
-  '/contact-us/': 'https://quoting.cartransport.au/contact',
-  '/contact-page': 'https://quoting.cartransport.au/contact',
-  '/contact-page/': 'https://quoting.cartransport.au/contact',
-  '/contact-au': 'https://quoting.cartransport.au/contact',
-  '/contact-au/': 'https://quoting.cartransport.au/contact',
+  '/contact': '/contact/',
+  '/contact-us': '/contact/',
+  '/contact-us/': '/contact/',
+  '/contact-page': '/contact/',
+  '/contact-page/': '/contact/',
+  '/contact-au': '/contact/',
+  '/contact-au/': '/contact/',
 };
 
 const PERSONAL_ITEMS_PREFIX = '/interstate-car-transport-with-personal-items/';

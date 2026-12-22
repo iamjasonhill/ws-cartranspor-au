@@ -1,37 +1,40 @@
 {
   "sourceRepo": "https://github.com/iamjasonhill/standards",
   "repoSlug": "iamjasonhill/standards",
-  "version": "0.4.1",
-  "tag": "v0.4.1",
-  "tagObject": "215453c0af94a84ad2d384cae04755c2ecf4d666",
-  "commit": "a96d0e6bbbb4b276660f5ae04c50b639fce559c8",
+  "version": "0.5.0",
+  "tag": "v0.5.0",
+  "tagObject": "fde7cff807e4baa82cd43491e51496df94b25b6d",
+  "commit": "1c93163b412d9241489d1841ba7f8679292a3c0f",
   "target": "astro-fleet",
-  "layers": ["2-pages", "3-agent-first"],
+  "layers": [
+    "2-pages",
+    "3-agent-first"
+  ],
   "vendoredDir": "standards/pinned",
   "files": [
     {
       "path": "VERSION",
-      "sha256": "f62184cee8787f2f6941c82041a5725d4edc9aa293ebe5dbf664406e82ec1fe1"
+      "sha256": "a0ad50640139a524f86591157145bf1d4674ea9c065bfea21558f0f7b04430c8"
     },
     {
       "path": "2-pages/register.json",
-      "sha256": "b2650516e95740576819f11e0e284d1769c9ea8fa1e15c1a04214c1cd1e8f9f0"
+      "sha256": "21cb69334efc2dbeeb02fb849320873a583309d0d4ccb3af17b12dff603fd463"
     },
     {
       "path": "2-pages/check-pages.mjs",
-      "sha256": "b7a45768c346ddf8d96fc84a942dc114cdf5d8fdb7379d3fefbcac942bae46cc"
+      "sha256": "39b9d4f5fb30bec43f0dcc84651ed9b9476ebc8ed39eba2bf509ff19823a0579"
     },
     {
       "path": "2-pages/check-site-crawl.mjs",
-      "sha256": "27ee1bf60f22f11c4cc2dbd3a448c958ed0c3890124d0868b7787facb98de465"
+      "sha256": "5839f491f1f23da4e447acaa220d03ddedc18b41c0c272f464bcbf53a2a366b4"
     },
     {
       "path": "3-agent-first/register.json",
-      "sha256": "468d2bebb503ea6c7bf44ddd97981373dc5c340dd6048bbe99bab2bd6983e9fc"
+      "sha256": "39adc0facf57626ef36848728d97f996ca992236ba6f154d40dd1ccb2460a7a7"
     },
     {
       "path": "3-agent-first/check-agent-first.mjs",
-      "sha256": "36578551c97c6b7504aa12f794a0ef9f34f8d7d614ceeaf7bc100f142f24ab9b"
+      "sha256": "cc1b5dcaa6c0653efa97233fa3d713f15cbc059294a965bab49c3cf6bad4d136"
     }
   ],
   "note": "iamjasonhill/standards is a private repository; Layer 2 (2-pages) and Layer 3 (3-agent-first) files are vendored verbatim for offline Netlify builds and verified by SHA-256 on every run. Do not edit standards/pinned/ directly — bump deliberately from an upstream tag."

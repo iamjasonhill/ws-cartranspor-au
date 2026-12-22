@@ -1,6 +1,6 @@
 {
   "layer": "2-pages",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "checks": [
     {
       "id": "PAGE-01",
@@ -15,45 +15,45 @@
       "id": "PAGE-02",
       "name": "no-doubled-brand-title",
       "applies_to": ["astro-fleet", "directories", "laravel-api"],
-      "guards": "Prevents <title> tags from repeating the brand suffix (e.g. '| Moving Cars | Moving Cars').",
-      "source": "bossman-brain/standards/fleet-page-standard.md §5.1 (D-20261219-052)",
-      "how_tested": "Automated check on <title> for repeated pipe-separated segments.",
+      "guards": "Prevents <title> tags from repeating the brand suffix after entity decoding, whitespace normalization, and case-insensitive comparison across pipe (|) or spaced dash (- / – / —) separators (e.g. '| Moving Cars | moving cars').",
+      "source": "bossman-brain/standards/fleet-page-standard.md §5.1 (D-20261219-052) / N-2026-1221-051",
+      "how_tested": "Automated check on decoded <title> for repeated trailing segments in 2-pages/check-pages.mjs (emits structured evidence[]).",
       "runnable": "2-pages/check-pages.mjs"
     },
     {
       "id": "PAGE-03",
       "name": "meta-description-present-and-sized",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Ensures every indexable page has a human-written meta description between 100 and 165 characters without truncation artefacts.",
-      "source": "N-2026-1219-142 (Portal Build Standard D)",
-      "how_tested": "Automated check on <meta name=\"description\"> length.",
+      "guards": "Ensures every indexable page has a human-written meta description between 100 and 165 characters (measured after HTML-entity decoding and whitespace normalization) without truncation artefacts.",
+      "source": "N-2026-1219-142 (Portal Build Standard D) / N-2026-1221-050",
+      "how_tested": "Automated check on entity-decoded <meta name=\"description\"> length in 2-pages/check-pages.mjs (comment-stripped, emits evidence[]).",
       "runnable": "2-pages/check-pages.mjs"
     },
     {
       "id": "PAGE-04",
       "name": "internal-links-trailing-slash",
       "applies_to": ["astro-fleet", "directories", "laravel-api"],
-      "guards": "Requires internal navigation and body links to end with a trailing slash (/) to avoid internal 308 redirects, and enforces RFC 9110 HTTP status hygiene (200/301/308/404/410, 308 for moved Laravel API POST/PUT routes to preserve HTTP method, 410 Gone for permanently closed/removed directory listings, zero >1-hop redirect chains, no soft-404s).",
-      "source": "bossman-brain/standards/fleet-page-standard.md §5.3 / Gemini Catalogue §2.9 (RFC 9110)",
-      "how_tested": "Automated scan of internal <a href=\"/...\"> links + curl -sI redirect/status crawl.",
+      "guards": "Requires internal navigation and body links (root-relative including ?query and #hash, unquoted href, and absolute same-origin URLs — excluding comments, JS strings, data-href, and protocol-relative external hosts) to end with a trailing slash (/) to avoid internal 308 redirects, exempting /.well-known/ and file-extension assets (e.g. .webmanifest, .xml, .json). Also covers RFC 9110 HTTP status hygiene.",
+      "source": "bossman-brain/standards/fleet-page-standard.md §5.3 / Gemini Catalogue §2.9 (RFC 9110) / N-2026-1221-051",
+      "how_tested": "Automated quote-aware <a href> scan in 2-pages/check-pages.mjs (comment/script-stripped, emits evidence[]) + curl -sI redirect/status crawl.",
       "runnable": "2-pages/check-pages.mjs"
     },
     {
       "id": "PAGE-05",
       "name": "no-noindex-in-breadcrumbs",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Prevents breadcrumbs or BreadcrumbList schema from routing through noindex utility sections (e.g. /explore/).",
-      "source": "N-2026-1219-142 (Portal Build Standard B)",
-      "how_tested": "Automated check on breadcrumb links and BreadcrumbList JSON-LD items.",
+      "guards": "Prevents HTML breadcrumb containers or parsed BreadcrumbList JSON-LD nodes (walking @graph without matching sibling WebSite.potentialAction nodes) from routing through noindex utility sections (e.g. /explore/).",
+      "source": "N-2026-1219-142 (Portal Build Standard B) / N-2026-1221-051",
+      "how_tested": "Automated check on HTML breadcrumb containers and parsed BreadcrumbList JSON-LD nodes in 2-pages/check-pages.mjs (emits evidence[]).",
       "runnable": "2-pages/check-pages.mjs"
     },
     {
       "id": "PAGE-06",
       "name": "images-have-alt-text",
       "applies_to": ["astro-fleet", "directories", "laravel-api"],
-      "guards": "Ensures every <img> element has a non-empty alt attribute.",
-      "source": "N-2026-1219-142 (Portal Build Standard D)",
-      "how_tested": "Automated scan of <img> tags for missing or empty alt attributes.",
+      "guards": "Ensures every non-decorative <img> element has a non-empty alt attribute; allows explicit alt=\"\" only when paired with aria-hidden=\"true\", role=\"presentation\", or role=\"none\". Parses attributes quote-aware (handles '>' inside alt) and ignores HTML comments and script/style strings.",
+      "source": "N-2026-1219-142 (Portal Build Standard D) / N-2026-1221-050",
+      "how_tested": "Automated quote-aware scan of <img> tags in 2-pages/check-pages.mjs (comment/script-stripped, emits evidence[]).",
       "runnable": "2-pages/check-pages.mjs"
     },
     {
@@ -69,18 +69,18 @@
       "id": "PAGE-08",
       "name": "open-graph-and-twitter-card",
       "applies_to": ["astro-fleet", "directories", "laravel-api"],
-      "guards": "Requires og:title, og:type, og:image (PNG/JPEG ~1200x630), og:url, og:locale=en_AU (recommended: og:description, og:site_name), and a single <meta name=\"twitter:card\" content=\"summary_large_image\"> (must use name=, not property=; no duplicate twitter:* tags). Keep private Laravel customer pages free of sensitive OG descriptions.",
-      "source": "Gemini Catalogue §2.2 (Open Graph Protocol / X Cards)",
-      "how_tested": "Automated <head> check in 2-pages/check-pages.mjs asserting OG tags, name=\"twitter:card\", no duplicate twitter:* tags, and og:url == rel=\"canonical\"; verify HTTP 200 on og:image.",
+      "guards": "Requires unique single-valued og:title, og:type, og:url, og:locale=en_AU (no duplicate og:* tags), absolute https:// og:image returning HTTP 200 image/* (recommended: og:description, og:site_name), and a single <meta name=\"twitter:card\" content=\"summary_large_image\"> (must use name=, not property=). Disallows redundant twitter:* tags duplicating og:* (omit twitter:title, twitter:description, twitter:image, and twitter:image:alt). Keep private Laravel customer pages free of sensitive OG descriptions.",
+      "source": "Gemini Catalogue §2.2 (Open Graph Protocol / X Cards) / N-2026-1221-050 / N-2026-1221-051",
+      "how_tested": "Automated comment-stripped <head> check in 2-pages/check-pages.mjs asserting OG uniqueness, absolute https:// og:image (+ live HTTP 200 image/* probe in CLI), name=\"twitter:card\", zero redundant twitter:* tags duplicating og:*, and og:url == rel=\"canonical\" (emits evidence[]).",
       "runnable": "2-pages/check-pages.mjs"
     },
     {
       "id": "PAGE-09",
       "name": "canonical-url-rfc6596",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Requires one absolute HTTPS <link rel=\"canonical\"> per indexable page returning HTTP 200 and matching og:url and sitemap <loc>. Paginated directory pages (?page=2) must self-canonicalise (never point to page 1); use cross-domain canonicals when guides are syndicated across overlapping fleet sites; never substitute noindex for rel=\"canonical\" when consolidating duplicates.",
-      "source": "Gemini Catalogue §2.3 (RFC 6596)",
-      "how_tested": "Automated check in 2-pages/check-pages.mjs and build-time CI assertion: 1 canonical per HTML file, absolute HTTPS, exact match with og:url and sitemap <loc>.",
+      "guards": "Requires one absolute HTTPS <link rel=\"canonical\"> per indexable page returning HTTP 200, matching the target page's origin, pathname, and non-tracking query parameters (ignoring utm_*, gclid, fbclid, msclkid; self-canonicalising ?page=2; cross-domain allowed only when explicitly opted in), og:url, and sitemap <loc>.",
+      "source": "Gemini Catalogue §2.3 (RFC 6596) / N-2026-1221-051",
+      "how_tested": "Automated comment-stripped check in 2-pages/check-pages.mjs verifying 1 absolute https:// canonical matching targetUrl origin/path/non-tracking query (emits evidence[]).",
       "runnable": "2-pages/check-pages.mjs"
     },
     {
@@ -105,9 +105,9 @@
       "id": "PAGE-12",
       "name": "syndication-feeds-directories",
       "applies_to": ["directories"],
-      "guards": "Exposes an auto-discoverable syndication feed on town and campsite directories — pick ONE of RSS 2.0 or Atom 1.0 (not all three). Explicitly not required (SKIP) on static brochure lead-gen sites.",
-      "source": "Gemini Catalogue §2.8 (RSS 2.0 / RFC 4287 Atom 1.0)",
-      "how_tested": "Automated <link rel=\"alternate\"> discovery check in 2-pages/check-pages.mjs (--target=directories) plus XML schema validation in CI.",
+      "guards": "Exposes an auto-discoverable syndication feed on town and campsite directories — pick ONE of RSS 2.0 or Atom 1.0 (accepts media type parameters such as ; charset=utf-8). Explicitly not required (SKIP) on static brochure lead-gen sites.",
+      "source": "Gemini Catalogue §2.8 (RSS 2.0 / RFC 4287 Atom 1.0) / N-2026-1221-050",
+      "how_tested": "Automated comment-stripped <link rel=\"alternate\"> discovery check in 2-pages/check-pages.mjs (--target=directories, base MIME before ';') plus XML schema validation in CI.",
       "runnable": "2-pages/check-pages.mjs"
     },
     {
@@ -132,18 +132,18 @@
       "id": "PAGE-15",
       "name": "page-robots-and-x-robots-tag",
       "applies_to": ["astro-fleet", "directories", "laravel-api"],
-      "guards": "Enforces page-level robots directives: X-Robots-Tag: noindex, nofollow on Laravel staging, APIs, and customer invoices/PDFs; max-image-preview:large on public Astro sites; block infinite directory filter/sort crawl traps; never apply both robots.txt Disallow and noindex to the same URL.",
-      "source": "Gemini Catalogue §2.6 (RFC 9309 / Robots Meta & X-Robots-Tag)",
-      "how_tested": "Automated check on HTTP X-Robots-Tag and meta robots directives (2-pages/check-pages.mjs) plus curl -sI verification on staging, API, and PDF endpoints.",
+      "guards": "Enforces page-level robots directives with proper bot-scope parsing: unscoped/global X-Robots-Tag: noindex, nofollow on Laravel staging, APIs, and customer invoices/PDFs; rejects unscoped, *, or googlebot-scoped noindex/none in X-Robots-Tag or meta[name=\"robots\"|\"googlebot\"] on public pages (without flagging unrelated bot-scoped directives such as otherbot: noindex).",
+      "source": "Gemini Catalogue §2.6 (RFC 9309 / Robots Meta & X-Robots-Tag) / N-2026-1221-050 / N-2026-1221-051",
+      "how_tested": "Automated bot-scope-aware check on HTTP X-Robots-Tag and comment-stripped robots/googlebot meta directives in 2-pages/check-pages.mjs (emits evidence[]).",
       "runnable": "2-pages/check-pages.mjs"
     },
     {
       "id": "PAGE-16",
       "name": "dead-internal-links",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Promoted from LOCAL-DEAD-LINKS: prevents internal hyperlinks across any sitemap page and sitemap-listed URLs (even if unlinked) from resolving to 404/4xx responses.",
-      "source": "N-2026-1220-024 (R-N-2026-1220-024-01) / N-2026-1220-037",
-      "how_tested": "Full-site internal link crawl in 2-pages/check-site-crawl.mjs asserting zero 4xx targets.",
+      "guards": "Promoted from LOCAL-DEAD-LINKS: prevents real internal HTML hyperlinks (ignoring HTML comments and script/style strings) and sitemap-listed URLs from resolving to dead 4xx responses (excluding auth/method/rate-limit statuses 401, 403, 405, 429).",
+      "source": "N-2026-1220-024 (R-N-2026-1220-024-01) / N-2026-1220-037 / N-2026-1221-050",
+      "how_tested": "Full-site internal link crawl in 2-pages/check-site-crawl.mjs asserting zero dead 4xx targets (emits evidence[]).",
       "runnable": "2-pages/check-site-crawl.mjs"
     },
     {
@@ -168,27 +168,27 @@
       "id": "PAGE-19",
       "name": "no-orphaned-sitemap-pages",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Promoted from LOCAL-ORPHAN-PAGES: ensures every non-home URL listed in the XML sitemap (discovering /sitemap-index.xml, /sitemap.xml, and /robots.txt Sitemap: fallback) receives at least one inbound internal link from another crawled page (excluding self-links). Reported as unchecked when --max-pages truncates the crawl.",
-      "source": "N-2026-1220-024 (R-N-2026-1220-024-01) / N-2026-1220-037",
-      "how_tested": "Normalized internal link graph analysis against sitemap URLs in 2-pages/check-site-crawl.mjs.",
+      "guards": "Promoted from LOCAL-ORPHAN-PAGES: ensures every non-home URL listed in the XML sitemap receives at least one inbound internal link from another crawled page or linked non-sitemap HTML hub (excluding self-links). Reported as unchecked when --max-pages truncates the crawl.",
+      "source": "N-2026-1220-024 (R-N-2026-1220-024-01) / N-2026-1220-037 / N-2026-1221-050",
+      "how_tested": "Normalized internal link graph analysis including non-sitemap HTML hubs (extraLinks readBody:'html') in 2-pages/check-site-crawl.mjs (emits evidence[]).",
       "runnable": "2-pages/check-site-crawl.mjs"
     },
     {
       "id": "PAGE-20",
       "name": "unique-titles-and-descriptions",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Promoted from LOCAL-DUP-META: catches duplicate <title> tags or <meta name=\"description\"> values across a site after HTML-entity decoding and whitespace normalization.",
-      "source": "N-2026-1220-024 (R-N-2026-1220-024-01) / N-2026-1220-037",
-      "how_tested": "Cross-page title and meta description uniqueness check in 2-pages/check-site-crawl.mjs.",
+      "guards": "Promoted from LOCAL-DUP-META: catches missing OR duplicate <title> tags or <meta name=\"description\"> values across a site after HTML-entity decoding and whitespace normalization.",
+      "source": "N-2026-1220-024 (R-N-2026-1220-024-01) / N-2026-1220-037 / N-2026-1221-051",
+      "how_tested": "Cross-page title and meta description presence and uniqueness check in 2-pages/check-site-crawl.mjs (emits evidence[]).",
       "runnable": "2-pages/check-site-crawl.mjs"
     },
     {
       "id": "PAGE-21",
       "name": "served-html-content-presence",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Promoted from LOCAL-CONTENT-PRESENCE: ensures key content, <h1>, <main> text, and static currency figures ($N) inside <main> (falling back to body when no <main> exists) on astro-fleet pricing/cost pages and price containers are present in served HTML without requiring client-side JavaScript. Skips pricing-path URL matching on directories (--target=directories).",
-      "source": "N-2026-1220-024 (R-N-2026-1220-024-01) / N-2026-1220-037",
-      "how_tested": "Served HTML content-signal evaluation across all sitemap pages in 2-pages/check-site-crawl.mjs.",
+      "guards": "Promoted from LOCAL-CONTENT-PRESENCE: ensures key content, <h1>, <main> text, and static currency figures ($N) are present in served HTML without requiring client-side JavaScript (stripping <head>, <noscript>, and <template>). On astro-fleet pricing paths, excludes editorial cost-factor articles and anchor-link text, requiring corroboration from <title>, <h1>, pricing-section <h2>, or prose pricing-table/guide copy. Price widget containers (table/div/section/ul/ol/dl matching strict widget tokens, excluding headings like competitive-pricing or camp-rates and editorial wrappers) are checked for $N figures inside the container itself, plus loading-prices placeholders anywhere in <main>. Utility and interactive-form pages use relaxed short-page floors while blank pages still fail. Skips pricing-path URL matching on directories (--target=directories).",
+      "source": "N-2026-1220-024 / N-2026-1220-037 / N-2026-1221-012 / N-2026-1221-050 / N-2026-1221-051",
+      "how_tested": "Served HTML content-signal evaluation across all sitemap pages in 2-pages/check-site-crawl.mjs (emits evidence[]).",
       "runnable": "2-pages/check-site-crawl.mjs"
     }
   ],

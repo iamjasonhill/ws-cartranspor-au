@@ -4,9 +4,9 @@
   "version": "0.0.1",
   "standards": {
     "repo": "iamjasonhill/standards",
-    "version": "0.4.1",
-    "tag": "v0.4.1",
-    "commit": "a96d0e6bbbb4b276660f5ae04c50b639fce559c8",
+    "version": "0.5.0",
+    "tag": "v0.5.0",
+    "commit": "1c93163b412d9241489d1841ba7f8679292a3c0f",
     "target": "astro-fleet"
   },
   "engines": {

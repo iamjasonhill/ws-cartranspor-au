@@ -1,14 +1,14 @@
 {
   "layer": "3-agent-first",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "checks": [
     {
       "id": "AGENT-01",
       "name": "llms-txt-present",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Ensures /llms.txt exists, returns HTTP 200, and provides a plain-text/Markdown curated site index (required H1 + H2-grouped [name](url): description links; optional llms-full.txt) for AI agents (low-cost Astro build hygiene only; not an AI search ranking lever).",
-      "source": "D-20261220-008 / N-2026-1201-008 / Gemini Catalogue §3.3",
-      "how_tested": "Automated HTTP GET /llms.txt check for status 200 and non-empty text/plain or text/markdown content.",
+      "guards": "Ensures /llms.txt exists, returns HTTP 200, and provides a substantive plain-text/Markdown curated site index (>=50 chars, Markdown H1 plus H2/link/bullet structure, not HTML) for AI agents (low-cost Astro build hygiene only; not an AI search ranking lever).",
+      "source": "D-20261220-008 / N-2026-1201-008 / Gemini Catalogue §3.3 / N-2026-1221-051",
+      "how_tested": "Automated HTTP GET /llms.txt check in 3-agent-first/check-agent-first.mjs asserting status 200, text/plain or text/markdown base MIME, >=50 chars, H1 heading, and Markdown structure (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs",
       "verified": "2026-12-20 — Google Search Central / John Mueller: llms.txt is ignored by Google Search and compared to meta keywords; no major LLM provider commits to reading it in crawler docs."
     },
@@ -18,7 +18,7 @@
       "applies_to": ["astro-fleet", "directories"],
       "guards": "Ensures valid application/ld+json structured data (Schema.org v30.1 / JSON-LD 1.1) is embedded in public HTML for AI discovery and citation. Lead-gen sites emit MovingCompany, Organization, Service, Offer (ISO 8601 dates, numeric prices + priceCurrency: \"AUD\"), AreaServed, WebSite, BreadcrumbList; directories emit Campground, TouristAttraction, Place, PostalAddress, GeoCoordinates, ItemList, CollectionPage (genuine third-party Review/AggregateRating eligible for Google snippets, whereas self-serving own-business Review/AggregateRating is ineligible). Include Agent-First action types where applicable (PotentialAction, SearchAction, ReserveAction). Drop retired HowTo; keep FAQPage only where it mirrors real visible Q&A for agent/LLM clarity — never to chase Google rich results.",
       "source": "N-2026-1201-008 / N-2026-1219-142 (Portal Build Standard C) / Gemini Catalogue §2.1, §3.7",
-      "how_tested": "Automated parse of all <script type=\"application/ld+json\"> blocks on the target URL + dual validation via Schema Markup Validator and Google Rich Results Test.",
+      "how_tested": "Automated parse of comment-stripped <script type=\"application/ld+json\"> (accepting ; charset=utf-8) asserting at least one Schema.org entity with non-empty @type (rejecting {} and empty @graph) in 3-agent-first/check-agent-first.mjs (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs",
       "verified": "2026-12-20 — Google Search Central: Google completely removed FAQPage rich results globally on 7 May 2026 (GSC/Rich Results Test/docs removed June 2026; API terminated Aug 2026)."
     },
@@ -28,7 +28,7 @@
       "applies_to": ["astro-fleet", "directories", "laravel-api"],
       "guards": "Ensures /robots.txt (RFC 9309) is reachable, declares at least one Sitemap URL (Sitemaps v0.9) on public sites, and explicitly separates AI search/retrieval bots (OAI-SearchBot, ChatGPT-User, Claude-SearchBot, Claude-User, PerplexityBot, Perplexity-User, Googlebot, Applebot) from model-training tokens (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot, Meta-ExternalAgent). Ensure WAF/CDN rules do not return 403 to verified vendor IP ranges.",
       "source": "N-2026-1201-008 / N-2026-1219-142 / Gemini Catalogue §2.5, §2.6, §3.5",
-      "how_tested": "Automated HTTP GET /robots.txt check in 3-agent-first/check-agent-first.mjs (status 200, Sitemap: directive, and AI search bots not Disallow: /) + curl/WAF log check.",
+      "how_tested": "Automated HTTP GET /robots.txt check in 3-agent-first/check-agent-first.mjs implementing RFC 9309 group selection (explicit bot group else User-agent: * wildcard) and Allow/Disallow precedence on '/' (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs"
     },
     {
@@ -37,7 +37,7 @@
       "applies_to": ["astro-fleet", "directories"],
       "guards": "Ensures core facts, prices, and alerts render in plain static HTML (not client-only JS/canvas) and machine-readable endpoints are exposed.",
       "source": "N-2026-1127-006 (agent-first-contract.md) / D-20261220-008",
-      "how_tested": "Automated check that HTML body contains substantial static text (>500 chars) without requiring JS hydration.",
+      "how_tested": "Automated check that static <body> HTML text (stripping <head>, comments, <script>, <style>, <noscript>, and <template>) exceeds 500 chars without JS hydration (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs"
     },
     {
@@ -56,7 +56,7 @@
       "applies_to": ["astro-fleet", "directories"],
       "guards": "Returns clean Markdown (Content-Type: text/markdown; Vary: Accept; x-markdown-tokens header) with YAML frontmatter and Schema.org JSON-LD preserved in a fenced code block when clients send Accept: text/markdown, via Cloudflare Agent Readiness or static Astro .md twins.",
       "source": "Gemini Catalogue §3.2 (Cloudflare Markdown for Agents)",
-      "how_tested": "Automated check in 3-agent-first/check-agent-first.mjs sending Accept: text/markdown and asserting content-type: text/markdown and vary: accept (plus x-markdown-tokens where supported).",
+      "how_tested": "Automated check in 3-agent-first/check-agent-first.mjs sending Accept: text/markdown and asserting content-type: text/markdown, RFC 9110 Vary containing Accept or *, and non-empty non-HTML Markdown body (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs"
     },
     {
@@ -74,7 +74,7 @@
       "applies_to": ["astro-fleet", "directories", "laravel-api"],
       "guards": "Publishes an RFC 9264 Linkset JSON document at /.well-known/api-catalog on the Laravel API domain AND across the 24 Astro domains pointing back to the shared quote/directory APIs, OpenAPI, MCP, docs, and status endpoints, including the RFC 9727 Link header.",
       "source": "Gemini Catalogue §3.4 (IETF RFC 8615 / RFC 9727)",
-      "how_tested": "Automated check in 3-agent-first/check-agent-first.mjs against /.well-known/api-catalog asserting 200 OK, application/linkset+json, and valid Linkset JSON; verify Link header via curl -i.",
+      "how_tested": "Automated check in 3-agent-first/check-agent-first.mjs against /.well-known/api-catalog asserting 200 OK, application/linkset+json, at least one RFC 9264 linkset entry with anchor + relation href, and RFC 9727 Link header rel=\"api-catalog\" on /.well-known/api-catalog or homepage (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs",
       "verified": "2026-12-20 — datatracker.ietf.org / rfc-editor.org: RFC 9727 (Standards Track, June 2025) specifies /.well-known/api-catalog returning application/linkset+json (RFC 9264) with service-desc, service-doc, service-meta, status, and api-catalog link relations."
     },
@@ -84,7 +84,7 @@
       "applies_to": ["astro-fleet", "directories"],
       "guards": "Explicitly sets Content-Signal in robots.txt (search=yes, ai-input=yes, ai-train=yes|no, use=reference) on Cloudflare zones rather than relying on Cloudflare's restrictive default.",
       "source": "Gemini Catalogue §3.5 (Cloudflare Content-Signal)",
-      "how_tested": "Automated check in 3-agent-first/check-agent-first.mjs verifying Content-Signal declares search=yes and ai-input=yes + Cloudflare Bot Analytics.",
+      "how_tested": "Automated check in 3-agent-first/check-agent-first.mjs verifying a single User-agent: * group declares both search=yes and ai-input=yes with zero search=no or ai-input=no overrides in wildcard or AI search bot groups (emits evidence[]).",
       "runnable": "3-agent-first/check-agent-first.mjs",
       "verified": "2026-12-20 — developers.cloudflare.com (Managed robots.txt / Content Signals Policy): Cloudflare's default managed block sets search=yes, ai-train=no and leaves ai-input unassigned/omitted unless explicitly overridden."
     },

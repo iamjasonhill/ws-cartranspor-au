@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export const STANDARDS_VERSION = '0.7.2';
+export const STANDARDS_VERSION = '0.7.3';
 const VALID_TARGETS = new Set(['astro-fleet', 'directories']);
 const DEFAULT_TIMEOUT_MS = 15000;
 const MAX_SITEMAP_URLS = 50000;
@@ -34,7 +34,7 @@ const ROUTE_TITLE_CORRIDOR_RE =
 const BREADCRUMB_SKIP_KEYS = new Set(['potentialAction']);
 const SITEMAP_ENTITY_RE = /&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi;
 const DEFAULT_EXTERNAL_USER_AGENT =
-  'Mozilla/5.0 (compatible; Bossman-Standards-Check/0.7.2; +https://bossman.again.com.au)';
+  'Mozilla/5.0 (compatible; Bossman-Standards-Check/0.7.3; +https://bossman.again.com.au)';
 const PRICING_PATH_RE = /(?:^|[^a-z])(?:costs?|prices?|pricing|rates)(?=$|[^a-z])/i;
 const EDITORIAL_COST_PATH_RE =
   /(?:^|\/)(?:blog|news|articles?|faq|faqs|tips|how-to|what-affects|what-determines|why-|factors-affecting|understanding-)|(?:^|[-/])factors(?:[-/]|$)/i;

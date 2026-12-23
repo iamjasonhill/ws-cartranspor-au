@@ -90,6 +90,7 @@ export function loadPinnedStandards({ rootDir = process.cwd(), standardsDir } = 
   const pageRegisterPath = path.join(resolvedDir, '2-pages', 'register.json');
   const pageCheckPath = path.join(resolvedDir, '2-pages', 'check-pages.mjs');
   const siteCrawlCheckPath = path.join(resolvedDir, '2-pages', 'check-site-crawl.mjs');
+  const buildHygieneCheckPath = path.join(resolvedDir, '2-pages', 'check-build-hygiene.mjs');
   const agentRegisterPath = path.join(resolvedDir, '3-agent-first', 'register.json');
   const agentCheckPath = path.join(resolvedDir, '3-agent-first', 'check-agent-first.mjs');
 
@@ -117,7 +118,7 @@ export function loadPinnedStandards({ rootDir = process.cwd(), standardsDir } = 
     );
   }
 
-  for (const p of [pageCheckPath, siteCrawlCheckPath, agentCheckPath]) {
+  for (const p of [pageCheckPath, siteCrawlCheckPath, buildHygieneCheckPath, agentCheckPath]) {
     if (!fs.existsSync(p)) {
       throw new Error(`Standards loader: missing evaluator script at ${p}`);
     }
@@ -129,6 +130,7 @@ export function loadPinnedStandards({ rootDir = process.cwd(), standardsDir } = 
     agentRegister,
     pageCheckPath,
     siteCrawlCheckPath,
+    buildHygieneCheckPath,
     agentCheckPath,
     standardsDir: resolvedDir,
     sourceMode,

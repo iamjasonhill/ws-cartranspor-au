@@ -6,6 +6,7 @@ interface Props {
   type?: 'website' | 'article';
   canonical?: string;
   noindex?: boolean;
+  includeAnalytics?: boolean;
   lang?: string;
 }
 
@@ -20,6 +21,7 @@ const {
   type = 'website',
   canonical = Astro.url.href,
   noindex = false,
+  includeAnalytics = true,
   lang = 'en-AU',
 } = Astro.props;
 
@@ -79,24 +81,39 @@ const pageTitle = normalizedTitle
     <!-- Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
 
-    <Analytics />
-    <LeadAttribution siteKey={site.analytics.siteKey} trackedLinks={site.analytics.trackedLinks} />
+    {
+      includeAnalytics && (
+        <>
+          <Analytics />
+          <LeadAttribution
+            siteKey={site.analytics.siteKey}
+            trackedLinks={site.analytics.trackedLinks}
+          />
+        </>
+      )
+    }
     <slot name="head" />
     <meta name="msvalidate.01" content="326EC917C64D7D0476024620191314CA" />
-    <script is:inline type="text/javascript">
-      (function (c, l, a, r, i, t, y) {
-        c[a] =
-          c[a] ||
-          function (...args) {
-            (c[a].q = c[a].q || []).push(args);
-          };
-        t = l.createElement(r);
-        t.async = 1;
-        t.src = 'https://www.clarity.ms/tag/' + i;
-        y = l.getElementsByTagName(r)[0];
-        y.parentNode.insertBefore(t, y);
-      })(window, document, 'clarity', 'script', 'zqoratlmyb');
-    </script>
+    {
+      includeAnalytics && (
+        <script
+          is:inline
+          type="text/javascript"
+          set:html={`(function (c, l, a, r, i, t, y) {
+  c[a] =
+    c[a] ||
+    function (...args) {
+      (c[a].q = c[a].q || []).push(args);
+    };
+  t = l.createElement(r);
+  t.async = 1;
+  t.src = 'https://www.clarity.ms/tag/' + i;
+  y = l.getElementsByTagName(r)[0];
+  y.parentNode.insertBefore(t, y);
+})(window, document, 'clarity', 'script', 'zqoratlmyb');`}
+        />
+      )
+    }
   </head>
   <body>
     <slot />

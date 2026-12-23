@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
 import {
   evaluateCloudflareHeadersGuards,
   evaluateNetlifyHostingGuards,
@@ -14,11 +15,65 @@ import {
 } from './check-standards.mjs';
 import { loadPinnedStandards } from './lib/standards-loader.mjs';
 
-test('pinned standards v0.7.2 manifest and vendored SHA-256 digests load cleanly', () => {
+test('pinned standards v0.7.3 manifest and vendored SHA-256 digests load cleanly', () => {
   const loaded = loadPinnedStandards({ rootDir: process.cwd() });
-  assert.equal(loaded.pin.version, '0.7.2');
-  assert.equal(loaded.pin.commit, 'b1b276a6d5cfdc75575493429345a7d18405cca4');
+  assert.equal(loaded.pin.version, '0.7.3');
+  assert.equal(loaded.pin.commit, 'a4304bdf3a8911da8cb24b7b2a17ff3e21cc221d');
+  assert.equal(loaded.pin.files.length, 7);
+  assert.ok(loaded.buildHygieneCheckPath.endsWith('check-build-hygiene.mjs'));
   assert.equal(loaded.sourceMode, 'vendored');
+});
+
+test('vendored v0.7.3 build hygiene evaluator enforces PAGE-25 and PAGE-26', async () => {
+  const { buildHygieneCheckPath } = loadPinnedStandards({ rootDir: process.cwd() });
+  const { evaluateBuildHygieneChecks, parseRedirectsFile } = await import(
+    pathToFileURL(buildHygieneCheckPath).href
+  );
+
+  const cfPath = path.join(process.cwd(), 'public', '_redirects');
+  const cfConfig = parseRedirectsFile(fs.readFileSync(cfPath, 'utf8'), cfPath);
+  const netlifyPath = path.join(process.cwd(), 'netlify.toml');
+  const netlifyConfig = parseRedirectsFile(fs.readFileSync(netlifyPath, 'utf8'), netlifyPath);
+
+  const clean404 = `<!doctype html><html lang="en-AU"><head><title>Page Not Found | Vehicle Transport Australia</title><meta name="robots" content="noindex, nofollow"></head><body><main><h1>404</h1></main></body></html>`;
+  const cleanHome = `<!doctype html><html lang="en-AU"><head><script>s.src="https://www.clarity.ms/tag/zqoratlmyb"</script></head><body></body></html>`;
+
+  const passCf = evaluateBuildHygieneChecks({
+    errorHtml: clean404,
+    homepageHtml: cleanHome,
+    clarityId: 'zqoratlmyb',
+    expectedTitle: 'Page Not Found | Vehicle Transport Australia',
+    redirectConfig: cfConfig,
+    origin: 'https://cartransport.au',
+    maxRedirects: 2100,
+  });
+  assert.equal(passCf.find((r) => r.id === 'PAGE-25')?.pass, true);
+  assert.equal(passCf.find((r) => r.id === 'PAGE-26')?.pass, true);
+
+  const passNetlify = evaluateBuildHygieneChecks({
+    redirectConfig: netlifyConfig,
+    origin: 'https://cartransport.au',
+    maxRedirects: 1024,
+  });
+  assert.equal(passNetlify.find((r) => r.id === 'PAGE-26')?.pass, true);
+
+  const fail = evaluateBuildHygieneChecks({
+    errorHtml: `<!doctype html><html lang="en-AU"><head><html lang="en-AU"><title>Page Not Found | Vehicle Transport Australia</title><meta name="robots" content="noindex, follow"><script src="https://www.clarity.ms/tag/zqoratlmyb"></script><script src="https://www.googletagmanager.com/gtag/js"></script></head><body></body></html>`,
+    homepageHtml: '<html><body></body></html>',
+    clarityId: 'zqoratlmyb',
+    expectedTitle: 'Page Not Found | Vehicle Transport Australia',
+    redirectConfig: {
+      redirects: [
+        { source: '/a/', destination: '/b/', statusCode: 301 },
+        { source: '/b/', destination: '/c/', statusCode: 301 },
+        { source: '/dup/', destination: '/x/', statusCode: 301 },
+        { source: '/dup/', destination: '/y/', statusCode: 301 },
+      ],
+    },
+    origin: 'https://cartransport.au',
+  });
+  assert.equal(fail.find((r) => r.id === 'PAGE-25')?.pass, false);
+  assert.equal(fail.find((r) => r.id === 'PAGE-26')?.pass, false);
 });
 
 test('netlify.toml resolves application/linkset+json and rel="api-catalog" for api-catalog endpoints', () => {

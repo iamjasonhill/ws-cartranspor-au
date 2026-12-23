@@ -2,38 +2,81 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-const approvedContactUrl = 'https://quoting.cartransport.au/contact';
+const canonicalContactUrl = 'https://cartransport.au/contact/';
+const onDomainContactPath = '/contact/';
+const offDomainContactUrl = 'https://quoting.cartransport.au/contact';
 const read = (path) => readFileSync(resolve(root, path), 'utf8');
 const netlify = read('netlify.toml');
+const cfRedirects = read('public/_redirects');
+const cfMiddleware = read('functions/_middleware.ts');
 
-for (const source of [
+if (/from\s*=\s*"\/contact\/"/.test(netlify)) {
+  throw new Error('netlify.toml must not redirect /contact/');
+}
+if (/^\/contact\/\s+/m.test(cfRedirects)) {
+  throw new Error('public/_redirects must not redirect /contact/');
+}
+if (/['"]\/contact\/['"]\s*:/.test(cfMiddleware)) {
+  throw new Error('functions/_middleware.ts must not redirect /contact/');
+}
+
+const requiredAliases = [
   '/contact',
-  '/contact/',
   '/contact-us',
   '/contact-us/',
   '/contact-page',
   '/contact-page/',
   '/contact-au',
   '/contact-au/',
-]) {
+];
+
+for (const source of requiredAliases) {
   const redirectBlock = `[[redirects]]
   from = "${source}"
-  to = "${approvedContactUrl}"
+  to = "${onDomainContactPath}"
   status = 301
   force = true`;
   if (!netlify.includes(redirectBlock)) {
-    throw new Error(`${source} must permanently redirect to ${approvedContactUrl}`);
+    throw new Error(`netlify.toml: ${source} must return HTTP 301 to ${onDomainContactPath}`);
+  }
+  const cfRule = new RegExp(
+    `^${source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+/contact/\\s+301$`,
+    'm'
+  );
+  if (!cfRule.test(cfRedirects)) {
+    throw new Error(`public/_redirects: ${source} must return HTTP 301 to ${onDomainContactPath}`);
+  }
+  const mwRule = new RegExp(`'${source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}':\\s*'/contact/'`);
+  if (!mwRule.test(cfMiddleware)) {
+    throw new Error(`functions/_middleware.ts: ${source} must redirect to ${onDomainContactPath}`);
   }
 }
 
-const fallback = read('src/pages/contact.astro');
+for (const [label, contents] of [
+  ['netlify.toml', netlify],
+  ['public/_redirects', cfRedirects],
+  ['functions/_middleware.ts', cfMiddleware],
+]) {
+  if (contents.includes(offDomainContactUrl)) {
+    throw new Error(`${label} must not redirect contact routes to ${offDomainContactUrl}`);
+  }
+}
+
+const contactPage = read('src/pages/contact.astro');
 if (
-  !fallback.includes(`const contactUrl = '${approvedContactUrl}';`) ||
-  !fallback.includes('noindex, follow') ||
-  !fallback.includes('content={`0; url=${contactUrl}`}') ||
-  !fallback.includes('<link rel="canonical" href={contactUrl} />')
+  !contactPage.includes('Layout') ||
+  /noindex/i.test(contactPage) ||
+  /http-equiv=["']refresh["']/i.test(contactPage) ||
+  /<link[^>]+rel=["']canonical["'][^>]+quoting\.cartransport\.au/i.test(contactPage)
 ) {
-  throw new Error('The contact route must provide the approved noindex portal fallback');
+  throw new Error(
+    'src/pages/contact.astro must render an indexable on-domain contact page via Layout'
+  );
+}
+
+const astroConfig = read('astro.config.mjs');
+if (astroConfig.includes("'/contact/'")) {
+  throw new Error('astro.config.mjs must not exclude /contact/ from the sitemap');
 }
 
 const collectFiles = (directory) =>
@@ -85,12 +128,22 @@ if (
 
 if (process.argv.includes('--dist')) {
   scanPublicText(resolve(root, 'dist'), 'rendered');
+  const distContactHtml = read('dist/contact/index.html');
+  if (!distContactHtml.includes(`<link rel="canonical" href="${canonicalContactUrl}">`)) {
+    throw new Error(`dist/contact/index.html must declare self-canonical ${canonicalContactUrl}`);
+  }
+  if (/noindex/i.test(distContactHtml)) {
+    throw new Error('dist/contact/index.html must not contain noindex');
+  }
+  if (/http-equiv=["']refresh["']/i.test(distContactHtml)) {
+    throw new Error('dist/contact/index.html must not contain a meta refresh');
+  }
   const sitemapXml = collectFiles(resolve(root, 'dist'))
     .filter((path) => path.split('/').at(-1)?.startsWith('sitemap') && path.endsWith('.xml'))
     .map((path) => readFileSync(path, 'utf8'))
     .join('\n');
-  if (sitemapXml.includes('<loc>https://cartransport.au/contact/</loc>')) {
-    throw new Error('/contact/ must not appear in generated sitemaps');
+  if (!sitemapXml.includes(`<loc>${canonicalContactUrl}</loc>`)) {
+    throw new Error(`${canonicalContactUrl} must appear in generated sitemaps`);
   }
 }
 

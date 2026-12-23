@@ -13,7 +13,7 @@ export default defineConfig({
   site: 'https://cartransport.au',
   integrations: [
     sitemap({
-      filter: (page) => !page.endsWith('/contact/') && !page.endsWith('/sitemap/'),
+      filter: (page) => !page.endsWith('/sitemap/'),
     }),
     icon(),
   ],

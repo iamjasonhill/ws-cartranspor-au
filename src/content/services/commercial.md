@@ -26,5 +26,5 @@ house, we have the capacity to help.
 
 ## Open an Account
 
-Use our [official contact page](https://quoting.cartransport.au/contact) to discuss
+Use our [official contact page](/contact/) to discuss
 your requirements and set up a trade account.

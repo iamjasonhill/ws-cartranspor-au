@@ -62,7 +62,7 @@ export const GET: APIRoute = () => {
         identifier: 'urn:air:cartransport.au:contact',
         displayName: 'Contact',
         type: 'text/html',
-        url: 'https://quoting.cartransport.au/contact',
+        url: 'https://cartransport.au/contact/',
       },
       {
         identifier: 'urn:air:cartransport.au:quote:capability',

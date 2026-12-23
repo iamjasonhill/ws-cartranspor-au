@@ -1,17 +1,118 @@
 ---
-const contactUrl = 'https://quoting.cartransport.au/contact';
+import Layout from '../layouts/Layout.astro';
+import Schema from '../components/Schema.astro';
+import { site } from '../config/site';
+
+const title = 'Contact Us';
+const description =
+  'Contact Vehicle Transport Australia (CarTransport.au) for interstate car transport enquiries, booking support, callback requests, and vehicle quotes.';
+const canonicalUrl = 'https://cartransport.au/contact/';
 ---
 
-<!doctype html>
-<html lang="en-AU">
-  <head>
-    <meta charset="utf-8" />
-    <meta http-equiv="refresh" content={`0; url=${contactUrl}`} />
-    <meta name="robots" content="noindex, follow" />
-    <link rel="canonical" href={contactUrl} />
-    <title>Redirecting to contact</title>
-  </head>
-  <body>
-    <p>Redirecting to <a href={contactUrl}>the Cartransport contact page</a>.</p>
-  </body>
-</html>
+<Layout title={title} description={description} breadcrumbLabel="Contact">
+  <Schema
+    type="ContactPage"
+    data={{
+      '@id': `${canonicalUrl}#contactpage`,
+      name: 'Contact Vehicle Transport Australia',
+      url: canonicalUrl,
+      description,
+      isPartOf: {
+        '@id': `${site.url}/#website`,
+      },
+      inLanguage: 'en-AU',
+    }}
+  />
+
+  <main id="main-content" class="bg-white py-16 md:py-20">
+    <div class="container mx-auto max-w-4xl px-4">
+      <p class="text-sm font-semibold uppercase tracking-[0.24em] text-brand-orange-500">
+        CarTransport.au
+      </p>
+      <h1 class="mt-4 text-4xl font-bold tracking-tight text-slate-900 md:text-5xl">
+        Contact Vehicle Transport Australia
+      </h1>
+      <p class="mt-6 text-lg leading-8 text-slate-700">
+        Vehicle Transport Australia (CarTransport.au, operated by Moving Home Australia, ABN 55 431
+        968 282) handles interstate vehicle transport enquiries, callback requests, and booking
+        support online so every request stays linked to the right vehicle and route details.
+      </p>
+
+      <div class="mt-8 flex flex-wrap gap-4">
+        <a
+          href={site.destinations.vehicleQuote}
+          class="inline-flex items-center rounded-lg bg-brand-orange-500 px-6 py-3 font-bold text-white transition-colors hover:bg-brand-orange-600"
+        >
+          Start a Vehicle Quote
+        </a>
+        <a
+          href={site.destinations.callbackPortal}
+          class="inline-flex items-center rounded-lg border border-slate-300 px-6 py-3 font-bold text-slate-900 transition-colors hover:border-brand-orange-500 hover:text-brand-orange-600"
+        >
+          Request a Callback
+        </a>
+      </div>
+
+      <div class="prose prose-slate mt-12 max-w-none">
+        <h2>Start a Vehicle Transport Quote</h2>
+        <p>
+          For the fastest pricing and availability check across Australia, begin with the online
+          vehicle quote flow rather than waiting on a general enquiry:
+        </p>
+        <ul>
+          <li>
+            <a href={site.destinations.vehicleQuote}>Vehicle transport quote form</a> for cars, SUVs,
+            4WDs, vans, and light commercial vehicles.
+          </li>
+          <li>
+            Compare <a href="/services/interstate/">interstate transport</a>,{' '}
+            <a href="/services/depot-to-depot/">depot-to-depot</a>, and{' '}
+            <a href="/services/door-to-door/">door-to-door</a> delivery options before booking.
+          </li>
+          <li>
+            Need household removals as well? Use the{' '}
+            <a href={site.destinations.householdQuote}>household moving quote form</a>.
+          </li>
+        </ul>
+
+        <h2>Request a Callback or Booking Support</h2>
+        <p>
+          If you need help with an existing quote, want to update booking details, or would like our
+          team to call you back, use the{' '}
+          <a href={site.destinations.callbackPortal}>online callback and booking support portal</a>.
+        </p>
+        <p>To help our team assist you quickly, keep these details handy:</p>
+        <ul>
+          <li>Vehicle make, model, and whether it starts, steers, brakes, and rolls.</li>
+          <li>Pickup and delivery suburbs or postcodes.</li>
+          <li>Your preferred collection window or delivery timeframe.</li>
+          <li>Your quote or booking reference number if enquiring about an existing booking.</li>
+        </ul>
+
+        <h2>Helpful Guides &amp; Policies</h2>
+        <p>
+          Many common questions about route planning, depot handovers, and terms are answered across
+          our site:
+        </p>
+        <ul>
+          <li>
+            <a href="/services/">Vehicle transport services overview</a>
+          </li>
+          <li>
+            <a href="/blog/">Transport guides and checklists</a>
+          </li>
+          <li>
+            <a href="/about/">About Vehicle Transport Australia</a>
+          </li>
+          <li>
+            <a href="/privacy/">Privacy Policy</a> and <a href="/terms/">Terms of Service</a>
+          </li>
+          <li>
+            <a href="/agents/">Agent and API documentation</a> for customer-authorised automated quote
+            and callback requests
+          </li>
+        </ul>
+      </div>
+    </div>
+  </main>
+</Layout>

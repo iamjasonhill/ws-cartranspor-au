@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const STANDARDS_VERSION = '0.7.2';
+export const STANDARDS_VERSION = '0.7.3';
 const EXCLUDED_LIFECYCLES = new Set(['retired', 'parked', 'held', 'unbuilt', 'inactive', 'archived']);
 const VALID_TARGETS = new Set(['astro-fleet', 'directories', 'laravel-api']);
 

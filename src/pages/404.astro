@@ -2,18 +2,13 @@
 import SEO from '../components/SEO.astro';
 ---
 
-<!doctype html>
-<html lang="en-AU">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <SEO
-      title="Page Not Found"
-      description="Sorry, the page you're looking for on Vehicle Transport Australia could not be found. Explore our car transport routes, depot-to-depot services, or get a quote."
-      noindex={true}
-    />
-  </head>
-  <body
+<SEO
+  title="Page Not Found"
+  description="Sorry, the page you're looking for on Vehicle Transport Australia could not be found. Explore our car transport routes, depot-to-depot services, or get a quote."
+  noindex={true}
+  includeAnalytics={false}
+>
+  <div
     class="min-h-screen flex items-center justify-center bg-brand-light text-brand-dark font-sans"
   >
     <main id="main-content" class="text-center px-6">
@@ -65,11 +60,5 @@ import SEO from '../components/SEO.astro';
         </button>
       </div>
     </main>
-    <script
-      is:inline
-      src="https://quotes.moveroo.com.au/embed/vehicle-assistant/v1/loader.js"
-      data-channel="chatbot-widget"
-      data-surface="main-domain-sitewide"
-      async></script>
-  </body>
-</html>
+  </div>
+</SEO>

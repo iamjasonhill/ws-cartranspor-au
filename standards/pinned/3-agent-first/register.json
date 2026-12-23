@@ -1,6 +1,6 @@
 {
   "layer": "3-agent-first",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "checks": [
     {
       "id": "AGENT-01",

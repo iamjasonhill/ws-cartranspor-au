@@ -1,38 +1,42 @@
 {
   "sourceRepo": "https://github.com/iamjasonhill/standards",
   "repoSlug": "iamjasonhill/standards",
-  "version": "0.7.2",
-  "tag": "v0.7.2",
-  "tagObject": "ea3c6ba89f0ccbb37b191e486206d19c32f624a8",
-  "commit": "b1b276a6d5cfdc75575493429345a7d18405cca4",
+  "version": "0.7.3",
+  "tag": "v0.7.3",
+  "tagObject": "dbe074a567d7e792e1dcf672babf98fc7329d8f5",
+  "commit": "a4304bdf3a8911da8cb24b7b2a17ff3e21cc221d",
   "target": "astro-fleet",
   "layers": ["2-pages", "3-agent-first"],
   "vendoredDir": "standards/pinned",
   "files": [
     {
       "path": "VERSION",
-      "sha256": "d0176718bd214ce8474c06ed61c395ca113fdfc2acdd86d9aa9933b40d9b561e"
+      "sha256": "9c788a838dc1f6bfd80fa39757a95f94260071c35011c9a05301da1c73507657"
     },
     {
       "path": "2-pages/register.json",
-      "sha256": "420c907296258dc9171072c31166cdf958fa27315e9b06abf2557c6ff0b9dfad"
+      "sha256": "90756986196d0fbe646617811b37b93c5a49c7a49fd9ab126538c2997d45727c"
     },
     {
       "path": "2-pages/check-pages.mjs",
-      "sha256": "8d8412969b77a0729aebd5f88c8d7e4a4ab05f07d3335e9d6917311ef3075be9"
+      "sha256": "2a0de377aa49127fdd1865135541fc9259aac50371e4f8d086e61bb4f3467ced"
     },
     {
       "path": "2-pages/check-site-crawl.mjs",
-      "sha256": "2f6b990adcc232adb7ab062fb84658138321d946620be8fff6c7738cc200a263"
+      "sha256": "e5392a34586090a2cf6c0c0eb7821ee253adbda38049f9283f3e5e88875c4fda"
+    },
+    {
+      "path": "2-pages/check-build-hygiene.mjs",
+      "sha256": "46e7a2a839acb45ca0aaaf8a15fbec501ad35bf0390bfe7ed1cdfcbb1832c26d"
     },
     {
       "path": "3-agent-first/register.json",
-      "sha256": "3ac50a01be61dc965c1c8dadb27f332cc9854f37fab9d3dabdb89d52cb4edbc3"
+      "sha256": "d6ebdcab6e5825931b03c3d125f6dec526a96e1ee2dce6a426b8202e97d97bb3"
     },
     {
       "path": "3-agent-first/check-agent-first.mjs",
-      "sha256": "b11fb0279455ed0e6390af2772f2154608b27ecb5910066335c63eb57629781e"
+      "sha256": "9f7c5d39c5db8123af3125245997bd455ff567340f47e6223066a82de61315a0"
     }
   ],
-  "note": "iamjasonhill/standards is a private repository; Layer 2 (2-pages) and Layer 3 (3-agent-first) files are vendored verbatim for offline Netlify builds and verified by SHA-256 on every run. Do not edit standards/pinned/ directly — bump deliberately from an upstream tag."
+  "note": "iamjasonhill/standards is a private repository; Layer 2 (2-pages incl. check-build-hygiene.mjs for PAGE-25/26) and Layer 3 (3-agent-first) files are vendored verbatim for offline Cloudflare Pages / Netlify builds and verified by SHA-256 on every run. Do not edit standards/pinned/ directly — bump deliberately from an upstream tag."
 }

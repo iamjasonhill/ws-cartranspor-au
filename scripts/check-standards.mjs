@@ -384,13 +384,17 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
     throw new Error(`Missing public/_headers at ${cfHeadersPath}`);
   }
 
-  const { pin, pageCheckPath, siteCrawlCheckPath, agentCheckPath } = loadPinnedStandards({
-    rootDir,
-  });
+  const { pin, pageCheckPath, siteCrawlCheckPath, buildHygieneCheckPath, agentCheckPath } =
+    loadPinnedStandards({
+      rootDir,
+    });
 
   const { evaluatePageChecks } = await import(pathToFileURL(pageCheckPath).href);
   const { extractPageCrawlSignals, evaluateSiteCrawlChecks } = await import(
     pathToFileURL(siteCrawlCheckPath).href
+  );
+  const { evaluateBuildHygieneChecks, parseRedirectsFile } = await import(
+    pathToFileURL(buildHygieneCheckPath).href
   );
   const { evaluateAgentChecks } = await import(pathToFileURL(agentCheckPath).href);
 
@@ -562,6 +566,43 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
     }
   }
 
+  const cfRedirectsPath = path.join(rootDir, 'public', '_redirects');
+  const errorFilePath = path.join(distDir, '404.html');
+  const homeFilePath = path.join(distDir, 'index.html');
+  const errorHtml = fs.existsSync(errorFilePath) ? fs.readFileSync(errorFilePath, 'utf8') : '';
+  const homeHtml = fs.existsSync(homeFilePath) ? fs.readFileSync(homeFilePath, 'utf8') : '';
+  const cfRedirects = fs.existsSync(cfRedirectsPath)
+    ? parseRedirectsFile(fs.readFileSync(cfRedirectsPath, 'utf8'), cfRedirectsPath)
+    : null;
+  const netlifyRedirects = parseRedirectsFile(
+    fs.readFileSync(netlifyTomlPath, 'utf8'),
+    netlifyTomlPath
+  );
+
+  const buildHygieneChecks = evaluateBuildHygieneChecks({
+    errorHtml,
+    homepageHtml: homeHtml,
+    clarityId: 'zqoratlmyb',
+    expectedTitle: 'Page Not Found | Vehicle Transport Australia',
+    redirectConfig: cfRedirects,
+    origin: ORIGIN,
+    maxRedirects: 2100,
+  });
+  const [, netlifyP26] = evaluateBuildHygieneChecks({
+    redirectConfig: netlifyRedirects,
+    origin: ORIGIN,
+    maxRedirects: 1024,
+  });
+  const buildHygieneFailures = [];
+  for (const bh of buildHygieneChecks) {
+    if (bh.status === 'unchecked' || !bh.pass) {
+      buildHygieneFailures.push(`${bh.id} (primary): ${bh.detail}`);
+    }
+  }
+  if (netlifyP26.status === 'unchecked' || !netlifyP26.pass) {
+    buildHygieneFailures.push(`PAGE-26 (netlify.toml): ${netlifyP26.detail}`);
+  }
+
   const crawlFailures = crawlResults.filter((r) => !r.pass);
   const agentFailures = agentResults.filter((r) => !r.pass);
 
@@ -571,6 +612,9 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
     pageFailures,
     crawlResults,
     crawlFailures,
+    buildHygieneChecks,
+    netlifyP26,
+    buildHygieneFailures,
     agentResults,
     agentFailures,
     hostingFailures,
@@ -578,6 +622,7 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
     passed:
       pageFailures.length === 0 &&
       crawlFailures.length === 0 &&
+      buildHygieneFailures.length === 0 &&
       agentFailures.length === 0 &&
       hostingFailures.length === 0 &&
       codeSecurityFailures.length === 0,
@@ -603,6 +648,21 @@ async function main() {
   for (const r of result.crawlResults) {
     console.log(`    [${r.pass ? 'PASS' : 'FAIL'}] ${r.id}: ${r.detail}`);
   }
+
+  console.log(
+    `  Layer 2 (build-hygiene PAGE-25..PAGE-26): ${result.buildHygieneChecks.filter((r) => r.pass && r.status !== 'unchecked').length}/${result.buildHygieneChecks.length} primary passed`
+  );
+  for (const r of result.buildHygieneChecks) {
+    const badge = r.status === 'unchecked' ? 'UNCHECKED' : r.pass ? 'PASS' : 'FAIL';
+    console.log(`    [${badge}] ${r.id}: ${r.detail}`);
+  }
+  const netlifyBadge =
+    result.netlifyP26.status === 'unchecked'
+      ? 'UNCHECKED'
+      : result.netlifyP26.pass
+        ? 'PASS'
+        : 'FAIL';
+  console.log(`    [${netlifyBadge}] PAGE-26 (netlify.toml): ${result.netlifyP26.detail}`);
 
   console.log(
     `  Layer 3 (3-agent-first): ${result.agentResults.length - result.agentFailures.length}/${result.agentResults.length} passed`

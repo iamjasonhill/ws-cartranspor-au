@@ -1,6 +1,6 @@
 {
   "layer": "2-pages",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "checks": [
     {
       "id": "PAGE-01",
@@ -246,20 +246,20 @@
       "id": "PAGE-25",
       "name": "404-contract",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Ensures the built 404.html page exists and is non-empty, contains exactly one <html> element (preventing nested Astro layout bugs), carries <meta name=\"robots\" content=\"noindex, nofollow\"> (both tokens required), defines a proper descriptive non-placeholder <title>, and contains NO analytics or tracking tags (Microsoft Clarity, GTM/GA4, Matomo, Plausible, Meta Pixel, Hotjar, Cloudflare Web Analytics, Segment, Fathom, PostHog, plus optional caller-supplied Clarity ID or extra patterns). Optional homepage Clarity presence check runs only when both homepageHtml and clarityId are explicitly passed. Counting unit: 404 contract violations per built 404.html page.",
+      "guards": "Ensures the built/served 404 page exists and is non-empty, returns HTTP 404 when httpStatus is supplied (rejecting HTTP 200 soft-404s), contains exactly one <html> element (preventing nested Astro layout bugs), carries <meta name=\"robots\" content=\"noindex, nofollow\"> (both tokens required, zero conflicting index directive), defines a proper descriptive non-placeholder <title>, and contains NO analytics or tracking tags outside HTML comments and CSP <meta> tags (Microsoft Clarity, GTM/GA4, Matomo, Plausible, Meta Pixel, Hotjar, Cloudflare Web Analytics, Segment, Fathom, PostHog, plus optional caller-supplied Clarity ID or extra patterns). Optional homepage Clarity presence check runs only when both homepageHtml and clarityId are explicitly passed. Counting unit: 404 contract violations per built/served 404 page.",
       "counting_unit": "404 contract violations per built 404.html page",
-      "source": "N-2026-1222-111 / R-N-2026-1222-111-02 / R-N-2026-1222-131-01 (WS-Moving-Again PR #112 calibration: Clarity-on-404 + nested <html>)",
-      "how_tested": "Automated deterministic validator (validate404Contract) in 2-pages/check-build-hygiene.mjs (--404-file=<path>; optional --expected-title, --clarity-id, --homepage-file; emits evidence[]).",
+      "source": "N-2026-1222-111 / R-N-2026-1222-111-02 / R-N-2026-1222-131-01 / N-2026-1223-073 (fixture proof-gate & soundness hardening)",
+      "how_tested": "Automated deterministic validator (validate404Contract) in 2-pages/check-build-hygiene.mjs (--404-file=<path>; optional --http-status, --expected-title, --clarity-id, --homepage-file; emits evidence[]); persisted fixtures in tests/fixtures/page-25/.",
       "runnable": "2-pages/check-build-hygiene.mjs"
     },
     {
       "id": "PAGE-26",
       "name": "redirect-config-hygiene",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "Ensures redirect configuration (e.g. vercel.json redirects[]) stays within platform limits (default 1024 for Vercel; configurable via --max-redirects), contains zero duplicate unconditional redirect sources (skipping conditional has/missing rules and trailing-slash regex normalizers), and contains zero same-origin redirect chains (including self-redirect loops and query/hash-stripped destination matches). Counting unit: redirect config violations per site (total redirect count reported separately).",
+      "guards": "Ensures redirect configuration (vercel.json redirects[], Cloudflare/Netlify _redirects, or netlify.toml [[redirects]]) stays within platform limits (default 1024 for Vercel, 2100 for Cloudflare Pages; configurable via --max-redirects), rejects empty destinations, contains zero duplicate unconditional redirect sources (skipping only non-empty conditional has/missing rules and trailing-slash regex normalizers), and contains zero same-origin redirect chains (including self-redirect loops, trailing-slash-normalizer-induced chains, and query/hash-stripped destination matches). Counting unit: redirect config violations per site (total redirect count reported separately).",
       "counting_unit": "redirect config violations per site (total redirect count reported separately)",
-      "source": "N-2026-1222-111 / R-N-2026-1222-111-02 / R-N-2026-1222-131-01 (WS-Moving-Again PR #112 calibration: 1007/1024 Vercel redirects, 0 duplicates, 0 chains)",
-      "how_tested": "Automated deterministic validator (validateRedirectConfigHygiene) in 2-pages/check-build-hygiene.mjs (--redirects-file=<path>; optional --origin, --max-redirects; emits evidence[]).",
+      "source": "N-2026-1222-111 / R-N-2026-1222-111-02 / R-N-2026-1222-131-01 / N-2026-1223-073 (fixture proof-gate & soundness hardening)",
+      "how_tested": "Automated deterministic validator (validateRedirectConfigHygiene + parseRedirectsFile) in 2-pages/check-build-hygiene.mjs (--redirects-file=<path>; optional --origin, --max-redirects; emits evidence[]); persisted fixtures in tests/fixtures/page-26/.",
       "runnable": "2-pages/check-build-hygiene.mjs"
     }
   ],

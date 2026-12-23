@@ -4,8 +4,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  evaluateCloudflareHeadersGuards,
   evaluateNetlifyHostingGuards,
+  evaluateSecurityHeadersGuard,
+  parseCloudflareHeaders,
   parseNetlifyToml,
+  resolveCloudflareHeadersForPath,
   resolveNetlifyHeadersForPath,
 } from './check-standards.mjs';
 import { loadPinnedStandards } from './lib/standards-loader.mjs';
@@ -107,4 +111,77 @@ test('netlify.toml and functions/_middleware.ts keep /contact/ on-domain and 301
     assert.equal(rule?.to, '/contact/', `netlify.toml ${alias} -> /contact/`);
     assert.equal(rule?.status, 301, `netlify.toml ${alias} status 301`);
   }
+});
+
+test('CODE-07: public/_headers, netlify.toml, and vercel.json enforce HSTS max-age >= 63072000', () => {
+  const cfBlocks = parseCloudflareHeaders(
+    fs.readFileSync(path.join(process.cwd(), 'public', '_headers'), 'utf8')
+  );
+  const cfRoot = resolveCloudflareHeadersForPath(cfBlocks, '/');
+  assert.match(cfRoot['strict-transport-security'] || '', /includeSubDomains;\s*preload/i);
+  assert.deepEqual(evaluateCloudflareHeadersGuards({ cfBlocks }), []);
+
+  for (const p of ['/.well-known/api-catalog', '/.well-known/api-catalog.json']) {
+    const h = resolveCloudflareHeadersForPath(cfBlocks, p);
+    assert.match(h['content-type'] || '', /application\/linkset\+json/i);
+    assert.match(h.link || '', /rel="api-catalog"/i);
+  }
+
+  const netlify = parseNetlifyToml(
+    fs.readFileSync(path.join(process.cwd(), 'netlify.toml'), 'utf8')
+  );
+  const netlifyRoot = resolveNetlifyHeadersForPath(netlify, '/');
+  assert.match(netlifyRoot['strict-transport-security'] || '', /includeSubDomains;\s*preload/i);
+  assert.deepEqual(
+    evaluateSecurityHeadersGuard({ headers: netlifyRoot, sourceLabel: 'netlify.toml' }),
+    []
+  );
+
+  const vercel = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8'));
+  const rootBlock = (vercel.headers || []).find((b) => b.source === '/(.*)');
+  assert.ok(rootBlock, 'expected vercel.json /(.*) headers block');
+  const vercelHeaders = Object.fromEntries(
+    (rootBlock.headers || []).map((item) => [String(item.key).toLowerCase(), String(item.value)])
+  );
+  assert.doesNotMatch(vercelHeaders['strict-transport-security'] || '', /preload/i);
+  assert.deepEqual(
+    evaluateSecurityHeadersGuard({ headers: vercelHeaders, sourceLabel: 'vercel.json' }),
+    []
+  );
+});
+
+test('negative guard: CODE-07 rejects HSTS below 63072000, missing max-age, and missing header', () => {
+  const baseHeaders = {
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'content-security-policy': "default-src 'self'",
+    'permissions-policy': 'camera=()',
+  };
+
+  const tooLow = evaluateSecurityHeadersGuard({
+    headers: {
+      ...baseHeaders,
+      'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
+    },
+    sourceLabel: 'public/_headers',
+  });
+  assert.equal(tooLow.length, 1);
+  assert.match(tooLow[0], /max-age=31536000 is below minimum 63072000/);
+
+  const noMaxAge = evaluateSecurityHeadersGuard({
+    headers: {
+      ...baseHeaders,
+      'strict-transport-security': 'includeSubDomains; preload',
+    },
+    sourceLabel: 'public/_headers',
+  });
+  assert.equal(noMaxAge.length, 1);
+  assert.match(noMaxAge[0], /missing max-age/);
+
+  const missingHeader = evaluateSecurityHeadersGuard({
+    headers: baseHeaders,
+    sourceLabel: 'public/_headers',
+  });
+  assert.equal(missingHeader.length, 1);
+  assert.match(missingHeader[0], /Missing Strict-Transport-Security/);
 });

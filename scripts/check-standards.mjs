@@ -7,6 +7,13 @@ import { loadPinnedStandards } from './lib/standards-loader.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const defaultRootDir = path.resolve(__dirname, '..');
 const ORIGIN = 'https://cartransport.au';
+const MIN_HSTS_MAX_AGE = 63072000; // 2 years (MDN / hstspreload recommendation, CODE-07)
+const ALLOWED_REFERRER_POLICIES = new Set([
+  'strict-origin-when-cross-origin',
+  'strict-origin',
+  'same-origin',
+  'no-referrer',
+]);
 
 /**
  * Lightweight TOML parser for netlify.toml [[headers]], [[redirects]], and [[edge_functions]].
@@ -96,6 +103,196 @@ export function resolveNetlifyHeadersForPath(netlifyConfig, requestPath) {
   return resolved;
 }
 
+export function parseCloudflareHeaders(headersText) {
+  const blocks = [];
+  let current = null;
+
+  for (const rawLine of String(headersText || '').split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
+    if (/^\s/.test(rawLine)) {
+      if (!current) continue;
+      if (trimmed.startsWith('!')) {
+        const name = trimmed.slice(1).trim().toLowerCase();
+        if (name) {
+          current.rules.push({ type: 'remove', name });
+        }
+        continue;
+      }
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx === -1) continue;
+      const name = trimmed.slice(0, colonIdx).trim().toLowerCase();
+      const value = trimmed.slice(colonIdx + 1).trim();
+      if (name) {
+        current.rules.push({ type: 'set', name, value });
+      }
+      continue;
+    }
+
+    current = { pattern: trimmed, rules: [] };
+    blocks.push(current);
+  }
+
+  return blocks;
+}
+
+export function resolveCloudflareHeadersForPath(blocks, requestPath) {
+  const resolved = {};
+  for (const block of blocks || []) {
+    const pattern = String(block.pattern || '');
+    const matches =
+      pattern === '/*' ||
+      pattern === requestPath ||
+      (pattern.endsWith('/*') && requestPath.startsWith(pattern.slice(0, -1)));
+    if (!matches) continue;
+    for (const rule of block.rules || []) {
+      if (rule.type === 'remove') {
+        delete resolved[rule.name];
+      } else if (rule.type === 'set') {
+        resolved[rule.name] = String(rule.value);
+      }
+    }
+  }
+  return resolved;
+}
+
+function normalizeHeaderMap(headers) {
+  const out = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    out[String(k).toLowerCase()] = String(v);
+  }
+  return out;
+}
+
+export function evaluateSecurityHeadersGuard({
+  headers = {},
+  sourceLabel = 'headers',
+  distDir = null,
+} = {}) {
+  const failures = [];
+  const h = normalizeHeaderMap(headers);
+
+  const hsts = (h['strict-transport-security'] || '').trim();
+  if (!hsts) {
+    failures.push(`${sourceLabel}: Missing Strict-Transport-Security header`);
+  } else {
+    const maxAgeMatch = hsts.match(/\bmax-age\s*=\s*(\d+)/i);
+    if (!maxAgeMatch) {
+      failures.push(`${sourceLabel}: Strict-Transport-Security missing max-age ("${hsts}")`);
+    } else {
+      const maxAge = Number.parseInt(maxAgeMatch[1], 10);
+      if (!Number.isFinite(maxAge) || maxAge < MIN_HSTS_MAX_AGE) {
+        failures.push(
+          `${sourceLabel}: Strict-Transport-Security max-age=${maxAge} is below minimum ${MIN_HSTS_MAX_AGE} ("${hsts}")`
+        );
+      }
+    }
+  }
+
+  const xcto = (h['x-content-type-options'] || '').trim();
+  if (xcto.toLowerCase() !== 'nosniff') {
+    failures.push(
+      xcto
+        ? `${sourceLabel}: X-Content-Type-Options must be nosniff (got "${xcto}")`
+        : `${sourceLabel}: Missing X-Content-Type-Options: nosniff`
+    );
+  }
+
+  const refPol = (h['referrer-policy'] || '').trim();
+  if (!refPol) {
+    failures.push(`${sourceLabel}: Missing Referrer-Policy header`);
+  } else {
+    const tokens = refPol
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+    const effective = tokens[tokens.length - 1] || '';
+    if (!effective || !ALLOWED_REFERRER_POLICIES.has(effective)) {
+      failures.push(
+        `${sourceLabel}: Weak or invalid Referrer-Policy "${refPol}" (effective="${effective || '(empty)'}")`
+      );
+    }
+  }
+
+  if (!(h['content-security-policy'] || '').trim()) {
+    failures.push(`${sourceLabel}: Missing Content-Security-Policy header`);
+  }
+
+  if (!(h['permissions-policy'] || '').trim()) {
+    failures.push(`${sourceLabel}: Missing Permissions-Policy header`);
+  }
+
+  if (distDir) {
+    const secTxtPath = path.join(distDir, '.well-known', 'security.txt');
+    if (!fs.existsSync(secTxtPath) || !fs.statSync(secTxtPath).isFile()) {
+      failures.push(`Missing built RFC 9116 /.well-known/security.txt at ${secTxtPath}`);
+    } else {
+      const body = fs.readFileSync(secTxtPath, 'utf8');
+      if (/<!doctype\s+html|<html\b/i.test(body)) {
+        failures.push('/.well-known/security.txt appears to be HTML instead of plain text');
+      }
+      const hasContact = /^Contact:\s*(?:mailto:|https:|tel:)\S+/im.test(body);
+      if (!hasContact) {
+        failures.push('/.well-known/security.txt missing valid Contact: mailto:/https:/tel: URI');
+      }
+      const hasExpires = /^Expires:\s*\S+/im.test(body);
+      if (!hasExpires) {
+        failures.push('/.well-known/security.txt missing Expires: directive');
+      }
+    }
+  }
+
+  return failures;
+}
+
+export function evaluateCloudflareHeadersGuards({ cfBlocks, distDir } = {}) {
+  const failures = [];
+
+  for (const catalogPath of ['/.well-known/api-catalog', '/.well-known/api-catalog.json']) {
+    const headers = resolveCloudflareHeadersForPath(cfBlocks, catalogPath);
+    const ct = (headers['content-type'] || '').toLowerCase();
+    if (!ct.includes('application/linkset+json')) {
+      failures.push(
+        `public/_headers missing Content-Type application/linkset+json for ${catalogPath} (got "${headers['content-type'] || '(missing)'}")`
+      );
+    }
+    const link = headers.link || '';
+    if (!/rel="api-catalog"/i.test(link)) {
+      failures.push(`public/_headers missing RFC 9727 Link rel="api-catalog" on ${catalogPath}`);
+    }
+  }
+
+  const rootHeaders = resolveCloudflareHeadersForPath(cfBlocks, '/');
+  if (!/rel="api-catalog"/i.test(rootHeaders.link || '')) {
+    failures.push('public/_headers missing RFC 9727 Link rel="api-catalog" in /* headers');
+  }
+
+  failures.push(
+    ...evaluateSecurityHeadersGuard({
+      headers: rootHeaders,
+      sourceLabel: 'public/_headers',
+      distDir,
+    })
+  );
+
+  if (distDir) {
+    const distHeadersPath = path.join(distDir, '_headers');
+    if (fs.existsSync(distHeadersPath) && fs.statSync(distHeadersPath).isFile()) {
+      const distBlocks = parseCloudflareHeaders(fs.readFileSync(distHeadersPath, 'utf8'));
+      const distRootHeaders = resolveCloudflareHeadersForPath(distBlocks, '/');
+      failures.push(
+        ...evaluateSecurityHeadersGuard({
+          headers: distRootHeaders,
+          sourceLabel: 'dist/_headers',
+        })
+      );
+    }
+  }
+
+  return failures;
+}
+
 export function evaluateNetlifyHostingGuards({ netlifyConfig, distDir }) {
   const failures = [];
 
@@ -174,12 +371,17 @@ function resolveStaticFile(distDir, pathname) {
 export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
   const distDir = path.join(rootDir, 'dist');
   const netlifyTomlPath = path.join(rootDir, 'netlify.toml');
+  const cfHeadersPath = path.join(rootDir, 'public', '_headers');
+  const vercelJsonPath = path.join(rootDir, 'vercel.json');
 
   if (!fs.existsSync(distDir)) {
     throw new Error(`Missing build output at ${distDir}. Run astro build first.`);
   }
   if (!fs.existsSync(netlifyTomlPath)) {
     throw new Error(`Missing netlify.toml at ${netlifyTomlPath}`);
+  }
+  if (!fs.existsSync(cfHeadersPath)) {
+    throw new Error(`Missing public/_headers at ${cfHeadersPath}`);
   }
 
   const { pin, pageCheckPath, siteCrawlCheckPath, agentCheckPath } = loadPinnedStandards({
@@ -334,6 +536,31 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
   });
 
   const hostingFailures = evaluateNetlifyHostingGuards({ netlifyConfig, distDir });
+  const cfBlocks = parseCloudflareHeaders(fs.readFileSync(cfHeadersPath, 'utf8'));
+  const codeSecurityFailures = [
+    ...evaluateCloudflareHeadersGuards({ cfBlocks, distDir }),
+    ...evaluateSecurityHeadersGuard({
+      headers: resolveNetlifyHeadersForPath(netlifyConfig, '/'),
+      sourceLabel: 'netlify.toml',
+    }),
+  ];
+
+  if (fs.existsSync(vercelJsonPath)) {
+    const vercelConfig = JSON.parse(fs.readFileSync(vercelJsonPath, 'utf8'));
+    const rootBlock = (vercelConfig.headers || []).find((b) => b.source === '/(.*)');
+    if (rootBlock) {
+      const vercelHeaders = {};
+      for (const item of rootBlock.headers || []) {
+        vercelHeaders[String(item.key || '').toLowerCase()] = String(item.value || '');
+      }
+      codeSecurityFailures.push(
+        ...evaluateSecurityHeadersGuard({
+          headers: vercelHeaders,
+          sourceLabel: 'vercel.json',
+        })
+      );
+    }
+  }
 
   const crawlFailures = crawlResults.filter((r) => !r.pass);
   const agentFailures = agentResults.filter((r) => !r.pass);
@@ -347,11 +574,13 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
     agentResults,
     agentFailures,
     hostingFailures,
+    codeSecurityFailures,
     passed:
       pageFailures.length === 0 &&
       crawlFailures.length === 0 &&
       agentFailures.length === 0 &&
-      hostingFailures.length === 0,
+      hostingFailures.length === 0 &&
+      codeSecurityFailures.length === 0,
   };
 }
 
@@ -389,6 +618,17 @@ async function main() {
     }
   } else {
     console.log('  Netlify hosting guards: PASS');
+  }
+
+  if (result.codeSecurityFailures.length > 0) {
+    console.error(
+      `  Layer 1 (CODE-07 headers/security.txt): ${result.codeSecurityFailures.length} failure(s)`
+    );
+    for (const msg of result.codeSecurityFailures) {
+      console.error(`    [FAIL] CODE-07: ${msg}`);
+    }
+  } else {
+    console.log('  Layer 1 (CODE-07 headers/security.txt): PASS');
   }
 
   if (!result.passed) {

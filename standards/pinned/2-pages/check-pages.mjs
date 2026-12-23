@@ -6,7 +6,7 @@
 
 import { pathToFileURL } from 'node:url';
 
-export const STANDARDS_VERSION = '0.7.0';
+export const STANDARDS_VERSION = '0.7.2';
 const VALID_TARGETS = new Set(['astro-fleet', 'directories', 'laravel-api']);
 const NON_CAR_VERTICALS = new Set([
   'household',

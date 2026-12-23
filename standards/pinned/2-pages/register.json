@@ -1,6 +1,6 @@
 {
   "layer": "2-pages",
-  "version": "0.7.0",
+  "version": "0.7.2",
   "checks": [
     {
       "id": "PAGE-01",
@@ -136,7 +136,7 @@
       "id": "PAGE-14",
       "name": "sitemaps-v09-hygiene",
       "applies_to": ["astro-fleet", "directories"],
-      "guards": "UTF-8 well-formed XML Sitemaps v0.9 discovered robots.txt-first (aligned with bossman-v3 standards-sweep.mjs) with zero dual conflicting top-level sitemaps, listing only canonical, HTTPS (both <urlset> and <sitemapindex>), 200-OK, indexable URLs; omit <priority> and <changefreq>; reject 100% identical <lastmod> values across >=3 URLs (date-only or timestamp) and >=90% identical full timestamps across >=3 URLs (preserving genuine historical batch dates); split at 50,000 URLs / 50 MB (52,428,800 bytes) via <sitemapindex> segmented by entity type on directories. Counting unit: sitemap XML and sitemap-URL hygiene violations per site.",
+      "guards": "UTF-8 well-formed XML Sitemaps v0.9 discovered robots.txt-first (aligned with bossman-v3 standards-sweep.mjs) with zero dual conflicting top-level sitemaps (whitespace-normalised across inter-tag whitespace, comments, and BOM), listing only canonical, HTTPS (both <urlset> and <sitemapindex>), 200-OK, indexable URLs; omit <priority> and <changefreq>; reject 100% identical <lastmod> values across >=3 URLs (date-only or timestamp) and >=90% identical full timestamps across >=3 URLs (preserving genuine historical batch dates); split at 50,000 URLs / 50 MB (52,428,800 bytes) via <sitemapindex> segmented by entity type on directories. Counting unit: sitemap XML and sitemap-URL hygiene violations per site.",
       "counting_unit": "sitemap XML and sitemap-URL hygiene violations per site",
       "source": "Gemini Catalogue §2.5 (Sitemaps Protocol v0.9) / N-2026-1222-125 / N-2026-1222-131",
       "how_tested": "Automated check in 2-pages/check-site-crawl.mjs (robots.txt-first discovery, dual conflicting sitemaps, XML well-formedness, 50k/50MB bounds, HTTPS <loc> incl. sitemapindex, priority/changefreq, lastmod validity & deploy-stamp thresholds, non-200/redirecting/noindex/non-canonical URLs; emits evidence[]).",
@@ -241,6 +241,26 @@
       "source": "N-2026-1222-111 / R-N-2026-1222-111-01 (WeMove PR #77 calibration: 2 dead domains / 44 pages) / N-2026-1222-131",
       "how_tested": "Automated HEAD->GET fallback probe (probeExternalLink) in 2-pages/check-site-crawl.mjs (skippable via --skip-external-links; unchecked when caller omits externalLinks; emits evidence[]).",
       "runnable": "2-pages/check-site-crawl.mjs"
+    },
+    {
+      "id": "PAGE-25",
+      "name": "404-contract",
+      "applies_to": ["astro-fleet", "directories"],
+      "guards": "Ensures the built 404.html page exists and is non-empty, contains exactly one <html> element (preventing nested Astro layout bugs), carries <meta name=\"robots\" content=\"noindex, nofollow\"> (both tokens required), defines a proper descriptive non-placeholder <title>, and contains NO analytics or tracking tags (Microsoft Clarity, GTM/GA4, Matomo, Plausible, Meta Pixel, Hotjar, Cloudflare Web Analytics, Segment, Fathom, PostHog, plus optional caller-supplied Clarity ID or extra patterns). Optional homepage Clarity presence check runs only when both homepageHtml and clarityId are explicitly passed. Counting unit: 404 contract violations per built 404.html page.",
+      "counting_unit": "404 contract violations per built 404.html page",
+      "source": "N-2026-1222-111 / R-N-2026-1222-111-02 / R-N-2026-1222-131-01 (WS-Moving-Again PR #112 calibration: Clarity-on-404 + nested <html>)",
+      "how_tested": "Automated deterministic validator (validate404Contract) in 2-pages/check-build-hygiene.mjs (--404-file=<path>; optional --expected-title, --clarity-id, --homepage-file; emits evidence[]).",
+      "runnable": "2-pages/check-build-hygiene.mjs"
+    },
+    {
+      "id": "PAGE-26",
+      "name": "redirect-config-hygiene",
+      "applies_to": ["astro-fleet", "directories"],
+      "guards": "Ensures redirect configuration (e.g. vercel.json redirects[]) stays within platform limits (default 1024 for Vercel; configurable via --max-redirects), contains zero duplicate unconditional redirect sources (skipping conditional has/missing rules and trailing-slash regex normalizers), and contains zero same-origin redirect chains (including self-redirect loops and query/hash-stripped destination matches). Counting unit: redirect config violations per site (total redirect count reported separately).",
+      "counting_unit": "redirect config violations per site (total redirect count reported separately)",
+      "source": "N-2026-1222-111 / R-N-2026-1222-111-02 / R-N-2026-1222-131-01 (WS-Moving-Again PR #112 calibration: 1007/1024 Vercel redirects, 0 duplicates, 0 chains)",
+      "how_tested": "Automated deterministic validator (validateRedirectConfigHygiene) in 2-pages/check-build-hygiene.mjs (--redirects-file=<path>; optional --origin, --max-redirects; emits evidence[]).",
+      "runnable": "2-pages/check-build-hygiene.mjs"
     }
   ],
   "watch": [

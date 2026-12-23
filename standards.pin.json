@@ -1,37 +1,37 @@
 {
   "sourceRepo": "https://github.com/iamjasonhill/standards",
   "repoSlug": "iamjasonhill/standards",
-  "version": "0.7.0",
-  "tag": "v0.7.0",
-  "tagObject": "6cea1abe5d4a3d1c5e66ca6e1e04869cf3e5e3f1",
-  "commit": "100375acc8a4bdd9b64d018eaf194258532cd3a5",
+  "version": "0.7.2",
+  "tag": "v0.7.2",
+  "tagObject": "ea3c6ba89f0ccbb37b191e486206d19c32f624a8",
+  "commit": "b1b276a6d5cfdc75575493429345a7d18405cca4",
   "target": "astro-fleet",
   "layers": ["2-pages", "3-agent-first"],
   "vendoredDir": "standards/pinned",
   "files": [
     {
       "path": "VERSION",
-      "sha256": "967d9afb101346667166f2e76e81910bc190488d7d41d50ca0072e9d92f00e32"
+      "sha256": "d0176718bd214ce8474c06ed61c395ca113fdfc2acdd86d9aa9933b40d9b561e"
     },
     {
       "path": "2-pages/register.json",
-      "sha256": "53a4dfd5fd78c338e44fbb16f58c65bfa6ee80373b9e022d0ac390d376ecc527"
+      "sha256": "420c907296258dc9171072c31166cdf958fa27315e9b06abf2557c6ff0b9dfad"
     },
     {
       "path": "2-pages/check-pages.mjs",
-      "sha256": "095be821f90b38d0759bf3bef49effa1c872cc06e1a75a72e1748eac4e28fcc5"
+      "sha256": "8d8412969b77a0729aebd5f88c8d7e4a4ab05f07d3335e9d6917311ef3075be9"
     },
     {
       "path": "2-pages/check-site-crawl.mjs",
-      "sha256": "45d1b3bcae2df506641ff71f0afd0d6e6cb4667ba5c922c46c71b130ab5a3448"
+      "sha256": "2f6b990adcc232adb7ab062fb84658138321d946620be8fff6c7738cc200a263"
     },
     {
       "path": "3-agent-first/register.json",
-      "sha256": "37df32e131cd1cdb27480a988c10db2978083b4c1e407194f87329fea9a7a679"
+      "sha256": "3ac50a01be61dc965c1c8dadb27f332cc9854f37fab9d3dabdb89d52cb4edbc3"
     },
     {
       "path": "3-agent-first/check-agent-first.mjs",
-      "sha256": "d41f831c7dde23f9b6feafdb4d3cab6019ba74721f827d0d8ac542450f07ecfc"
+      "sha256": "b11fb0279455ed0e6390af2772f2154608b27ecb5910066335c63eb57629781e"
     }
   ],
   "note": "iamjasonhill/standards is a private repository; Layer 2 (2-pages) and Layer 3 (3-agent-first) files are vendored verbatim for offline Netlify builds and verified by SHA-256 on every run. Do not edit standards/pinned/ directly — bump deliberately from an upstream tag."

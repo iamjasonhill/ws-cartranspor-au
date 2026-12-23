@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export const STANDARDS_VERSION = '0.7.0';
+export const STANDARDS_VERSION = '0.7.2';
 const VALID_TARGETS = new Set(['astro-fleet', 'directories']);
 const DEFAULT_TIMEOUT_MS = 15000;
 const MAX_SITEMAP_URLS = 50000;
@@ -34,7 +34,7 @@ const ROUTE_TITLE_CORRIDOR_RE =
 const BREADCRUMB_SKIP_KEYS = new Set(['potentialAction']);
 const SITEMAP_ENTITY_RE = /&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi;
 const DEFAULT_EXTERNAL_USER_AGENT =
-  'Mozilla/5.0 (compatible; Bossman-Standards-Check/0.7.0; +https://bossman.again.com.au)';
+  'Mozilla/5.0 (compatible; Bossman-Standards-Check/0.7.2; +https://bossman.again.com.au)';
 const PRICING_PATH_RE = /(?:^|[^a-z])(?:costs?|prices?|pricing|rates)(?=$|[^a-z])/i;
 const EDITORIAL_COST_PATH_RE =
   /(?:^|\/)(?:blog|news|articles?|faq|faqs|tips|how-to|what-affects|what-determines|why-|factors-affecting|understanding-)|(?:^|[-/])factors(?:[-/]|$)/i;
@@ -426,6 +426,17 @@ function collectBreadcrumbSameOriginUrls(node, hits, inBreadcrumb = false) {
   }
 }
 
+export function normalizeSitemapXml(rawXml) {
+  return String(rawXml || '')
+    .replace(/^\uFEFF/, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/>\s+</g, '><')
+    .replace(/\s+/g, ' ')
+    .replace(/>\s+/g, '>')
+    .replace(/\s+</g, '<')
+    .trim();
+}
+
 function validateSitemapXmlWellFormed(rawXml) {
   const xml = String(rawXml || '');
   if (!xml.trim()) return { ok: false, error: 'empty sitemap XML body' };
@@ -775,8 +786,8 @@ export async function probeExternalLink(
       reason: res.ok ? null : `HTTP ${res.status}`,
     };
   } catch (err) {
-    const errorCode = String(err?.cause?.code || err?.code || '');
-    const msg = err?.cause?.message || err?.message || String(err);
+    const errorCode = String(err?.cause?.code || err?.cause?.cause?.code || err?.code || '');
+    const msg = err?.cause?.cause?.message || err?.cause?.message || err?.message || String(err);
     return {
       url,
       finalUrl: url,
@@ -1030,9 +1041,9 @@ export function evaluateSiteCrawlChecks({
       const distinct = [...byFinal.values()];
       if (distinct.length >= 2) {
         const baseline = distinct[0];
-        const baseSig = `${baseline.isIndex ? 'idx' : 'set'}|${baseline.normalizedXml || ''}`;
+        const baseSig = `${baseline.isIndex ? 'idx' : 'set'}|${normalizeSitemapXml(baseline.normalizedXml || baseline.xml || '')}`;
         const conflicting = distinct.slice(1).filter((other) => {
-          const otherSig = `${other.isIndex ? 'idx' : 'set'}|${other.normalizedXml || ''}`;
+          const otherSig = `${other.isIndex ? 'idx' : 'set'}|${normalizeSitemapXml(other.normalizedXml || other.xml || '')}`;
           return otherSig !== baseSig;
         });
         if (conflicting.length > 0) {
@@ -1850,7 +1861,7 @@ export async function discoverSitemapUrls(
         isIndex,
         childLocs: isIndex ? [...locs].sort() : [],
         urlCount: locs.length,
-        normalizedXml: res.text.replace(/<!--[\s\S]*?-->/g, '').replace(/\s+/g, ' ').trim(),
+        normalizedXml: normalizeSitemapXml(res.text),
       });
     }
     if (isIndex) {

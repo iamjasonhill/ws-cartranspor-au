@@ -4,9 +4,12 @@
  * Usage: node 3-agent-first/check-agent-first.mjs --url=https://beauy.com.au [--target=astro-fleet|directories|laravel-api] [--json]
  */
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export const STANDARDS_VERSION = '0.5.0';
+export const STANDARDS_VERSION = '0.7.0';
+const EXCLUDED_LIFECYCLES = new Set(['retired', 'parked', 'held', 'unbuilt', 'inactive', 'archived']);
 const VALID_TARGETS = new Set(['astro-fleet', 'directories', 'laravel-api']);
 
 const AI_SEARCH_BOTS = [
@@ -417,6 +420,206 @@ export function buildGateReport({
  * Each response input is { status, ok, headers, text }.
  * Exported for unit testing without network calls.
  */
+function readRepoStandardsPin(repoDir) {
+  if (!repoDir) return null;
+  const pinFile = path.join(repoDir, 'standards.pin.json');
+  try {
+    if (!fs.existsSync(pinFile) || !fs.statSync(pinFile).isFile()) return null;
+    const pin = JSON.parse(fs.readFileSync(pinFile, 'utf8'));
+    const raw = typeof pin?.tag === 'string' && pin.tag.trim()
+      ? pin.tag.trim()
+      : typeof pin?.version === 'string' && pin.version.trim()
+        ? pin.version.trim()
+        : '';
+    if (!raw) return null;
+    return raw.startsWith('v') ? raw : `v${raw}`;
+  } catch {
+    return null;
+  }
+}
+
+export function loadGatedReposFromRegistry(registryPath, { reposRoots = [] } = {}) {
+  const raw = JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+  const sites = Array.isArray(raw?.sites) ? raw.sites : [];
+  const roots = Array.isArray(reposRoots) ? reposRoots.filter(Boolean) : [];
+  const seenSlugs = new Set();
+  const out = [];
+
+  for (const site of sites) {
+    if (!site || site.active === false || site.observeOnly === true) continue;
+    const status = String(site.status || '').trim().toLowerCase();
+    const lifecycle = String(site.lifecycle || '').trim().toLowerCase();
+    if (EXCLUDED_LIFECYCLES.has(status) || EXCLUDED_LIFECYCLES.has(lifecycle)) continue;
+
+    const repoSlug = typeof site.repo === 'string' ? site.repo.trim() : '';
+    const repoName =
+      (typeof site.repoName === 'string' && site.repoName.trim()) ||
+      (repoSlug ? repoSlug.split('/').pop() : '') ||
+      String(site.domain || '').trim();
+    if (!repoName) continue;
+
+    let resolvedPath = null;
+    let dirExists = false;
+    if (roots.length > 0) {
+      for (const root of roots) {
+        const candidate = path.join(root, repoName);
+        if (fs.existsSync(candidate)) {
+          resolvedPath = candidate;
+          dirExists = true;
+          break;
+        }
+      }
+      if (!resolvedPath) {
+        resolvedPath = path.join(roots[0], repoName);
+      }
+    }
+
+    const registryPin = typeof site.standardsPin === 'string' ? site.standardsPin.trim() : '';
+    const repoPin = !registryPin && dirExists ? readRepoStandardsPin(resolvedPath) : null;
+    const standardsPin = registryPin || repoPin || '';
+    if (!standardsPin) continue;
+
+    const dedupeKey = (repoSlug || repoName).toLowerCase();
+    if (seenSlugs.has(dedupeKey)) continue;
+    seenSlugs.add(dedupeKey);
+
+    out.push({
+      name: repoName,
+      repo: repoSlug || repoName,
+      domain: site.domain || null,
+      standardsPin,
+      pinSource: registryPin ? 'registry' : 'repo',
+      path: resolvedPath,
+    });
+  }
+
+  return out;
+}
+
+export function evaluateRepoAgentChecks({ repos = [] } = {}) {
+  const list = Array.isArray(repos) ? repos : [];
+  if (list.length === 0) {
+    return [
+      {
+        id: 'AGENT-11',
+        pass: true,
+        status: 'unchecked',
+        detail: 'AGENT-11 unchecked: no gated repos provided',
+        uncheckedRepos: [],
+        evidence: [],
+      },
+    ];
+  }
+
+  const issues = [];
+  const failingNames = [];
+  const uncheckedRepos = [];
+  let checkedCount = 0;
+
+  for (const entry of list) {
+    const isObj = entry && typeof entry === 'object';
+    const repoPath = typeof entry === 'string' ? entry : isObj ? entry.path || '' : '';
+    const repoName =
+      typeof entry === 'string'
+        ? path.basename(entry)
+        : isObj
+          ? entry.name || entry.repo || (repoPath ? path.basename(repoPath) : '(unknown)')
+          : '(unknown)';
+
+    // Mode 1: pre-checked remote/API entry ({ name/repo, exists: boolean, content?: string, size?: number })
+    if (isObj && typeof entry.exists === 'boolean') {
+      checkedCount += 1;
+      const hasContent =
+        typeof entry.content === 'string'
+          ? entry.content.trim().length > 0
+          : (Number(entry.size ?? 1) || 0) > 0;
+      if (!entry.exists || !hasContent) {
+        const reason = !entry.exists ? 'missing' : 'empty or whitespace-only';
+        failingNames.push(repoName);
+        issues.push({
+          kind: 'path',
+          value: `${repoName}/AGENTS.md (${reason})`,
+        });
+      }
+      continue;
+    }
+
+    // Mode 2: local filesystem checkout — missing directory is UNCHECKED, never a fake FAIL
+    let dirExists = false;
+    try {
+      dirExists = Boolean(repoPath) && fs.existsSync(repoPath) && fs.statSync(repoPath).isDirectory();
+    } catch {
+      dirExists = false;
+    }
+    if (!dirExists) {
+      uncheckedRepos.push(repoName);
+      continue;
+    }
+
+    checkedCount += 1;
+    const agentsMdPath = path.join(repoPath, 'AGENTS.md');
+    let ok = false;
+    try {
+      ok =
+        fs.existsSync(agentsMdPath) &&
+        fs.statSync(agentsMdPath).isFile() &&
+        fs.readFileSync(agentsMdPath, 'utf8').trim().length > 0;
+    } catch {
+      ok = false;
+    }
+    if (!ok) {
+      failingNames.push(repoName);
+      issues.push({ kind: 'path', value: agentsMdPath });
+    }
+  }
+
+  if (issues.length > 0) {
+    const uncheckedNote =
+      uncheckedRepos.length > 0 ? `; ${uncheckedRepos.length} unchecked (dir not on disk: ${uncheckedRepos.slice(0, 3).join(', ')})` : '';
+    return [
+      {
+        id: 'AGENT-11',
+        pass: false,
+        status: 'fail',
+        detail: `${issues.length}/${checkedCount} checked repo(s) failed root AGENTS.md check: ${failingNames.slice(0, 3).join(', ')}${uncheckedNote}`,
+        uncheckedRepos,
+        evidence: [
+          { kind: 'count', value: `${issues.length}/${checkedCount} checked repo(s) missing non-empty root AGENTS.md` },
+          ...issues,
+        ],
+      },
+    ];
+  }
+
+  if (uncheckedRepos.length > 0) {
+    const detail =
+      checkedCount === 0
+        ? `AGENT-11 unchecked: ${uncheckedRepos.length}/${list.length} repo directory(ies) not found on disk (${uncheckedRepos.slice(0, 3).join(', ')})`
+        : `AGENT-11 partially unchecked: ${checkedCount}/${list.length} checked repo(s) passed; ${uncheckedRepos.length} directory(ies) not found on disk (${uncheckedRepos.slice(0, 3).join(', ')})`;
+    return [
+      {
+        id: 'AGENT-11',
+        pass: true,
+        status: 'unchecked',
+        detail,
+        uncheckedRepos,
+        evidence: [],
+      },
+    ];
+  }
+
+  return [
+    {
+      id: 'AGENT-11',
+      pass: true,
+      status: 'pass',
+      detail: `All ${list.length} gated repo(s) have a non-empty root AGENTS.md`,
+      uncheckedRepos: [],
+      evidence: [],
+    },
+  ];
+}
+
 export function evaluateAgentChecks({
   llms,
   homepage,
@@ -693,8 +896,9 @@ async function fetchText(url, init) {
 function printHumanChecks(header, results) {
   console.log(header);
   for (const r of results) {
-    console.log(`  [${r.pass ? 'PASS' : 'FAIL'}] ${r.id}: ${r.detail}`);
-    if (!r.pass && Array.isArray(r.evidence) && r.evidence.length > 0) {
+    const tag = r.status === 'unchecked' ? 'UNCHECKED' : r.pass ? 'PASS' : 'FAIL';
+    console.log(`  [${tag}] ${r.id}: ${r.detail}`);
+    if (r.status !== 'unchecked' && !r.pass && Array.isArray(r.evidence) && r.evidence.length > 0) {
       for (const ev of r.evidence.slice(0, 5)) {
         console.log(`    evidence: [${ev.kind}] ${ev.value}`);
       }
@@ -703,55 +907,95 @@ function printHumanChecks(header, results) {
       }
     }
   }
-  const failed = results.filter((r) => !r.pass).length;
+  const failed = results.filter((r) => r.status !== 'unchecked' && !r.pass).length;
   console.log(`Summary: ${results.length - failed}/${results.length} passed`);
   return failed;
 }
 
+const USAGE =
+  'Usage: node 3-agent-first/check-agent-first.mjs [--url=<https://example.com>] [--target=astro-fleet|directories|laravel-api] [--repo=<path>]... [--registry=<fleet-registry.json> --repos-root=<dir>] [--json]';
+
 async function main() {
-  const urlArg = process.argv.find((a) => a.startsWith('--url='));
-  const jsonOutput = process.argv.includes('--json');
-  if (!urlArg) {
-    console.error('Usage: node 3-agent-first/check-agent-first.mjs --url=<https://example.com> [--target=astro-fleet|directories|laravel-api] [--json]');
+  const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(USAGE);
+    process.exit(0);
+  }
+  const urlArg = args.find((a) => a.startsWith('--url='));
+  const jsonOutput = args.includes('--json');
+  const repoArgs = args.filter((a) => a.startsWith('--repo=')).map((a) => a.slice('--repo='.length)).filter(Boolean);
+  const registryArg = args.find((a) => a.startsWith('--registry='));
+  const reposRoots = args
+    .filter((a) => a.startsWith('--repos-root='))
+    .map((a) => a.slice('--repos-root='.length))
+    .filter(Boolean);
+
+  if (!urlArg && repoArgs.length === 0 && !registryArg) {
+    console.error(USAGE);
     process.exit(2);
   }
 
-  const targetArg = process.argv.find((a) => a.startsWith('--target='));
+  const targetArg = args.find((a) => a.startsWith('--target='));
   const target = targetArg ? targetArg.slice('--target='.length) : 'astro-fleet';
   if (!VALID_TARGETS.has(target)) {
     console.error(`Invalid --target="${target}". Expected one of: ${[...VALID_TARGETS].join(', ')}`);
     process.exit(2);
   }
 
-  const baseUrl = urlArg.slice('--url='.length).replace(/\/+$/, '');
-  const isPublicSite = target === 'astro-fleet' || target === 'directories';
+  const results = [];
+  let reportUrl = null;
 
-  const [robots, apiCatalog, llms, homepage, markdown] = await Promise.all([
-    fetchText(`${baseUrl}/robots.txt`),
-    fetchText(`${baseUrl}/.well-known/api-catalog`),
-    isPublicSite ? fetchText(`${baseUrl}/llms.txt`) : Promise.resolve(undefined),
-    isPublicSite ? fetchText(`${baseUrl}/`) : Promise.resolve(undefined),
-    isPublicSite
-      ? fetchText(`${baseUrl}/`, { headers: { Accept: 'text/markdown' } })
-      : Promise.resolve(undefined),
-  ]);
+  if (urlArg) {
+    const baseUrl = urlArg.slice('--url='.length).replace(/\/+$/, '');
+    reportUrl = `${baseUrl}/`;
+    const isPublicSite = target === 'astro-fleet' || target === 'directories';
 
-  const results = evaluateAgentChecks({
-    llms,
-    homepage,
-    robots,
-    markdown,
-    apiCatalog,
-    target,
-  });
+    const [robots, apiCatalog, llms, homepage, markdown] = await Promise.all([
+      fetchText(`${baseUrl}/robots.txt`),
+      fetchText(`${baseUrl}/.well-known/api-catalog`),
+      isPublicSite ? fetchText(`${baseUrl}/llms.txt`) : Promise.resolve(undefined),
+      isPublicSite ? fetchText(`${baseUrl}/`) : Promise.resolve(undefined),
+      isPublicSite
+        ? fetchText(`${baseUrl}/`, { headers: { Accept: 'text/markdown' } })
+        : Promise.resolve(undefined),
+    ]);
 
-  const failed = results.filter((r) => !r.pass).length;
+    results.push(
+      ...evaluateAgentChecks({
+        llms,
+        homepage,
+        robots,
+        markdown,
+        apiCatalog,
+        target,
+      }),
+    );
+  }
+
+  if (repoArgs.length > 0 || registryArg) {
+    const repos = [];
+    for (const rPath of repoArgs) {
+      const resolved = path.resolve(rPath);
+      repos.push({ name: path.basename(resolved), path: resolved });
+    }
+    if (registryArg) {
+      const regPath = path.resolve(registryArg.slice('--registry='.length));
+      const rootPaths = reposRoots.map((r) => path.resolve(r));
+      repos.push(...loadGatedReposFromRegistry(regPath, { reposRoots: rootPaths }));
+    }
+    results.push(...evaluateRepoAgentChecks({ repos }));
+    if (!reportUrl) {
+      reportUrl = registryArg ? path.resolve(registryArg.slice('--registry='.length)) : repos[0]?.path || null;
+    }
+  }
+
+  const failed = results.filter((r) => r.status !== 'unchecked' && !r.pass).length;
   if (jsonOutput) {
     console.log(
       JSON.stringify(
         buildGateReport({
           layer: '3-agent-first',
-          url: `${baseUrl}/`,
+          url: reportUrl,
           target,
           checks: results,
         }),
@@ -760,7 +1004,7 @@ async function main() {
       ),
     );
   } else {
-    printHumanChecks(`Layer 3 (3-agent-first) check for ${baseUrl}/ [target=${target}]`, results);
+    printHumanChecks(`Layer 3 (3-agent-first) check for ${reportUrl} [target=${target}]`, results);
   }
   process.exit(failed > 0 ? 1 : 0);
 }

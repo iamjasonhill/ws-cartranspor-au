@@ -240,3 +240,24 @@ test('negative guard: CODE-07 rejects HSTS below 63072000, missing max-age, and 
   assert.equal(missingHeader.length, 1);
   assert.match(missingHeader[0], /Missing Strict-Transport-Security/);
 });
+
+test('negative guard: deploy workflow standards:verify step has no stale version label', () => {
+  const { pin } = loadPinnedStandards({ rootDir: process.cwd() });
+  const workflowPath = path.join(
+    process.cwd(),
+    '.github',
+    'workflows',
+    'deploy-cloudflare-pages.yml'
+  );
+  const workflow = fs.readFileSync(workflowPath, 'utf8');
+  const match = workflow.match(/^\s*-\s*name:\s*(.+)\r?\n\s*run:\s*npm run standards:verify\s*$/m);
+  assert.ok(match, 'expected deploy workflow step running npm run standards:verify');
+  const versionTags = [...match[1].matchAll(/\bv\d+\.\d+\.\d+\b/g)].map((m) => m[0]);
+  for (const tag of versionTags) {
+    assert.equal(
+      tag,
+      pin.tag,
+      `deploy-cloudflare-pages.yml standards:verify step label "${match[1]}" has stale version ${tag} (pinned ${pin.tag})`
+    );
+  }
+});

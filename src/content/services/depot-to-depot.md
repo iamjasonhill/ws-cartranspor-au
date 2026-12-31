@@ -16,7 +16,8 @@ our major depots and collect it from the depot at the other end.
 
 ## Key Benefits
 
-- **Cheapest Option:** Save up to 30% compared to door-to-door.
+- **Lower-Cost Option:** Usually lower cost than door-to-door, depending on your
+  route and the options returned on your quote.
 - **Flexibility:** Drop off and pick up on your own schedule (within operating
   hours).
 - **Faster Transit:** Direct line-haul between depots often means quicker
@@ -24,14 +25,17 @@ our major depots and collect it from the depot at the other end.
 
 ## Locations
 
-We have secure depots in:
+Depot availability and locations change over time, so we do not publish a fixed
+list of depot suburbs on this page. Not every town or regional centre has a
+vehicle depot — only rely on a depot option if your quote names the depot
+location.
 
-- Sydney (Minto, Ingleburn)
-- Melbourne (Laverton, Dandenong)
-- Brisbane (Eagle Farm,Acacia Ridge)
-- Perth (High Wycombe)
-- Adelaide (Wingfield)
-- Darwin (Berrimah)
+To check live depot options for your route,
+[start a car transport quote](https://quoting.cartransport.au/quote/vehicle).
+Before booking, available quotes show each depot's suburb, state, postcode, and
+approximate distance (plus operating hours, drop-off cut-off, and whether an
+appointment is required, where supplied). Exact depot street addresses are
+confirmed once your booking is finalised and paid.
 
 ## Is it right for you?
 

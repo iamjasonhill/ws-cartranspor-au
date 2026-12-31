@@ -55,7 +55,11 @@ function applyPagesDevNoindex(response: Response, isPagesDev: boolean, isHead: b
   });
 }
 
-function redirectWithOptionalNoindex(location: string, status: 301 | 308, isPagesDev: boolean): Response {
+function redirectWithOptionalNoindex(
+  location: string,
+  status: 301 | 308,
+  isPagesDev: boolean
+): Response {
   const headers = new Headers({ Location: location });
   if (isPagesDev) {
     headers.set('X-Robots-Tag', 'noindex, nofollow');
@@ -96,7 +100,11 @@ export async function onRequest(context: PagesContext): Promise<Response> {
   }
 
   if (url.pathname.startsWith(PERSONAL_ITEMS_PREFIX)) {
-    return redirectWithOptionalNoindex(new URL('/services/interstate/', url.origin).toString(), 301, isPagesDev);
+    return redirectWithOptionalNoindex(
+      new URL('/services/interstate/', url.origin).toString(),
+      301,
+      isPagesDev
+    );
   }
 
   // Ported from netlify/edge-functions/markdown-negotiation.js

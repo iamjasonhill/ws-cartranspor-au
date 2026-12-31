@@ -45,3 +45,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PAGES_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: 'b29930ad93ffa8003382cb6383e7c4c8'
+
+      - name: Submit sitemap URLs to IndexNow
+        run: node scripts/indexnow-submit.mjs --auto
+        env:
+          CF_PAGES_PRODUCTION: 'true'
+          CF_PAGES_COMMIT_SHA: ${{ github.sha }}

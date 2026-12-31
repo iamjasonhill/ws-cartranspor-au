@@ -42,14 +42,49 @@ function ensureVaryAccept(headers: Headers): void {
   headers.set('Vary', tokens.join(', '));
 }
 
+function applyPagesDevNoindex(response: Response, isPagesDev: boolean, isHead: boolean): Response {
+  if (!isPagesDev) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.set('X-Robots-Tag', 'noindex, nofollow');
+  return new Response(isHead ? null : response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+function redirectWithOptionalNoindex(location: string, status: 301 | 308, isPagesDev: boolean): Response {
+  const headers = new Headers({ Location: location });
+  if (isPagesDev) {
+    headers.set('X-Robots-Tag', 'noindex, nofollow');
+  }
+  return new Response(null, { status, headers });
+}
+
 export async function onRequest(context: PagesContext): Promise<Response> {
   const { request } = context;
   const url = new URL(request.url);
+  const isHead = request.method === 'HEAD';
+  const isPagesDev = url.hostname.endsWith('.pages.dev');
+
+  // Keep *.pages.dev mirrors non-indexable in search engines while custom domains remain indexable.
+  if (isPagesDev && url.pathname === '/robots.txt') {
+    return new Response(isHead ? null : 'User-agent: *\nDisallow: /\n', {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'X-Robots-Tag': 'noindex, nofollow',
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
 
   // Canonicalize www.cartransport.au -> apex cartransport.au (matches Netlify primary-domain behavior)
   if (url.hostname === 'www.cartransport.au') {
     const apexUrl = new URL(url.pathname + url.search, 'https://cartransport.au');
-    return Response.redirect(apexUrl.toString(), 301);
+    return redirectWithOptionalNoindex(apexUrl.toString(), 301, isPagesDev);
   }
 
   const forcedTarget = FORCED_REDIRECTS[url.pathname];
@@ -57,11 +92,11 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const location = forcedTarget.startsWith('http')
       ? forcedTarget
       : new URL(forcedTarget, url.origin).toString();
-    return Response.redirect(location, 301);
+    return redirectWithOptionalNoindex(location, 301, isPagesDev);
   }
 
   if (url.pathname.startsWith(PERSONAL_ITEMS_PREFIX)) {
-    return Response.redirect(new URL('/services/interstate/', url.origin).toString(), 301);
+    return redirectWithOptionalNoindex(new URL('/services/interstate/', url.origin).toString(), 301, isPagesDev);
   }
 
   // Ported from netlify/edge-functions/markdown-negotiation.js
@@ -81,12 +116,16 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       headers.set('Content-Type', 'text/markdown; charset=utf-8');
     }
     ensureVaryAccept(headers);
-    return new Response(response.body, {
+    if (isPagesDev) {
+      headers.set('X-Robots-Tag', 'noindex, nofollow');
+    }
+    return new Response(isHead ? null : response.body, {
       status: response.status,
       statusText: response.statusText,
       headers,
     });
   }
 
-  return context.next();
+  const response = await context.next();
+  return applyPagesDevNoindex(response, isPagesDev, isHead);
 }

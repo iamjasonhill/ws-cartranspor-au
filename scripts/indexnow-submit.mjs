@@ -231,6 +231,7 @@ async function main() {
   const force = args.has('--force') || process.env.INDEXNOW_FORCE === 'true';
   const isProductionDeploy =
     process.env.VERCEL_ENV === 'production' ||
+    process.env.CF_PAGES_PRODUCTION === 'true' ||
     (process.env.NETLIFY === 'true' && process.env.CONTEXT === 'production');
 
   if (auto && !isProductionDeploy && !force) {
@@ -263,8 +264,16 @@ async function main() {
     urlsSha256: sha256(urls.join('\n')),
     endpoint,
     keyLocation: '[redacted]',
-    deploymentId: process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_URL || null,
-    commit: process.env.VERCEL_GIT_COMMIT_SHA || null,
+    deploymentId:
+      process.env.VERCEL_DEPLOYMENT_ID ||
+      process.env.CF_PAGES_DEPLOYMENT_ID ||
+      process.env.VERCEL_URL ||
+      null,
+    commit:
+      process.env.VERCEL_GIT_COMMIT_SHA ||
+      process.env.CF_PAGES_COMMIT_SHA ||
+      process.env.GITHUB_SHA ||
+      null,
     submittedAt: new Date().toISOString(),
     results,
   };

@@ -41,11 +41,11 @@ jobs:
       - name: Check formatting
         run: npm run format:check
 
-      - name: Run tests
-        run: npm run test:run
-
       - name: Build
         run: npm run build
+
+      - name: Run tests
+        run: npm run test:run
 
       - name: Check emitted quote campaign handoff
         run: node --test scripts/check-quote-campaign-handoff.test.mjs

@@ -1,0 +1,757 @@
+name: ag-lock-guard
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  guard:
+    name: ag-lock-guard / check
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - name: Verify ag-lock claim proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_ACTION: ${{ github.event.action }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVENT_LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          node <<'NODE_EOF'
+          'use strict';
+          // AG_LOCK_GUARD_START
+          const crypto = require('node:crypto');
+          const fs = require('node:fs');
+
+          const CLAIM_COMMIT_VERSION = 1;
+          const CLAIM_DIGEST_RE = /^sha256:([0-9a-f]{64})$/i;
+          const CLAIM_ISSUE_TRAILER_RE = /^#([1-9]\d*)$/;
+          const CLAIM_TRAILER_LINE_RE = /^(Claim-Version|Claim-Issue|Claim-Holder|Claim-Session|Claim-Digest|Claimed-At):\s*(.*)$/;
+          const NEGATED_CLOSING_PREFIX_RE =
+            /\b(?:not|never|no|doesn['’]t|does\s+not|didn['’]t|did\s+not|don['’]t|do\s+not|won['’]t|will\s+not|cannot|can['’]t)\s+$/i;
+          const CLOSING_OR_REF_KEYWORD_RE =
+            /(?:^|[\s(,;\[>*])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?):?\s+(?:([A-Za-z0-9._-]+\/[A-Za-z0-9._-]+))?#([1-9]\d*)\b/gi;
+          const CLAIM_NONCE_LINE_RE =
+            /^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?Claim-Nonce(?:\*\*)?:(?:\*\*)?[ \t]*`?([0-9A-Za-z._-]+)`?[ \t]*$/gim;
+
+          const OVERRIDE_LABEL = 'ag-lock:jason-override';
+          const BREAK_GLASS_LABEL = 'ag-lock:break-glass';
+
+          function isDependabotAuthor(login) {
+            const lower = String(login || '').trim().toLowerCase();
+            return lower === 'dependabot' || lower === 'dependabot[bot]' || lower === 'app/dependabot';
+          }
+
+          function stripCodeAndComments(text) {
+            return String(text || '')
+              .replace(/\r\n/g, '\n')
+              .replace(/\r/g, '\n')
+              .replace(/<!--[\s\S]*?-->/g, ' ')
+              .replace(/```[\s\S]*?```/g, ' ')
+              .replace(/~~~[\s\S]*?~~~/g, ' ')
+              .replace(/`[^`\n]*`/g, ' ');
+          }
+
+          function stripFencedAndComments(text) {
+            return String(text || '')
+              .replace(/\r\n/g, '\n')
+              .replace(/\r/g, '\n')
+              .replace(/<!--[\s\S]*?-->/g, '\n')
+              .replace(/```[\s\S]*?```/g, '\n')
+              .replace(/~~~[\s\S]*?~~~/g, '\n');
+          }
+
+          function extractGuardedIssueNumbers(text, repo) {
+            const cleaned = stripCodeAndComments(text);
+            if (!cleaned) return [];
+            const targetRepoLower = String(repo || '').trim().toLowerCase();
+            const found = new Set();
+            const re = new RegExp(CLOSING_OR_REF_KEYWORD_RE.source, CLOSING_OR_REF_KEYWORD_RE.flags);
+            let match;
+            while ((match = re.exec(cleaned)) !== null) {
+              const leadingDelimLen = /^[\s(,;\[>*]/.test(match[0]) ? 1 : 0;
+              const prefixStart = Math.max(0, match.index - 24);
+              const prefix = cleaned.slice(prefixStart, match.index + leadingDelimLen);
+              if (NEGATED_CLOSING_PREFIX_RE.test(prefix)) continue;
+              const refRepo = match[1] ? String(match[1]).trim().toLowerCase() : '';
+              if (refRepo && targetRepoLower && refRepo !== targetRepoLower) continue;
+              if (refRepo && !targetRepoLower) continue;
+              const num = Number.parseInt(match[2], 10);
+              if (Number.isSafeInteger(num) && num > 0) found.add(num);
+            }
+            return [...found].sort((a, b) => a - b);
+          }
+
+          function extractClaimNonces(body) {
+            const cleaned = stripFencedAndComments(body);
+            if (!cleaned) return [];
+            const found = new Set();
+            const re = new RegExp(CLAIM_NONCE_LINE_RE.source, CLAIM_NONCE_LINE_RE.flags);
+            let match;
+            while ((match = re.exec(cleaned)) !== null) {
+              const raw = String(match[1] || '').trim();
+              if (raw) found.add(raw);
+            }
+            return [...found];
+          }
+
+          function computeClaimDigest(nonce) {
+            const hex = crypto.createHash('sha256').update(String(nonce).trim(), 'utf8').digest('hex');
+            return `sha256:${hex}`;
+          }
+
+          function digestsMatch(expectedDigest, computedDigest) {
+            const a = Buffer.from(String(expectedDigest || '').trim().toLowerCase(), 'utf8');
+            const b = Buffer.from(String(computedDigest || '').trim().toLowerCase(), 'utf8');
+            if (a.length !== b.length || a.length === 0) return false;
+            return crypto.timingSafeEqual(a, b);
+          }
+
+          function parseClaimCommitMessage(message) {
+            const empty = {
+              isClaimCommit: false,
+              hasValidDigest: false,
+              version: null,
+              issueNumber: null,
+              holder: null,
+              sessionId: null,
+              digest: null,
+              claimedAt: null,
+            };
+            const normalized = String(message || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trimEnd();
+            if (!normalized.trim()) return empty;
+
+            const paragraphs = normalized.split(/\n[ \t]*\n/);
+            const trailerBlock = paragraphs[paragraphs.length - 1] || '';
+            const trailers = {};
+            let hasConflictingDuplicate = false;
+
+            for (const line of trailerBlock.split('\n')) {
+              const match = line.match(CLAIM_TRAILER_LINE_RE);
+              if (!match) continue;
+              const key = match[1];
+              const value = match[2].trim();
+              if (Object.prototype.hasOwnProperty.call(trailers, key) && trailers[key] !== value) {
+                hasConflictingDuplicate = true;
+              }
+              trailers[key] = value;
+            }
+
+            if (Object.keys(trailers).length === 0) return empty;
+
+            const rawVersion = trailers['Claim-Version'] ?? null;
+            const version = rawVersion !== null && /^\d+$/.test(rawVersion) ? Number.parseInt(rawVersion, 10) : null;
+            const issueMatch = (trailers['Claim-Issue'] ?? '').match(CLAIM_ISSUE_TRAILER_RE);
+            const issueNumber = issueMatch ? Number.parseInt(issueMatch[1], 10) : null;
+            const validIssueNumber =
+              issueNumber !== null && Number.isSafeInteger(issueNumber) && issueNumber > 0 ? issueNumber : null;
+            const rawDigest = trailers['Claim-Digest'] ?? '';
+            const digest = CLAIM_DIGEST_RE.test(rawDigest) ? rawDigest.toLowerCase() : null;
+            const rawClaimedAt = trailers['Claimed-At'] ?? '';
+            const claimedAt = rawClaimedAt && Number.isFinite(Date.parse(rawClaimedAt)) ? rawClaimedAt : null;
+
+            const isClaimCommit =
+              !hasConflictingDuplicate &&
+              version === CLAIM_COMMIT_VERSION &&
+              validIssueNumber !== null;
+
+            return {
+              isClaimCommit,
+              hasValidDigest: Boolean(digest),
+              version,
+              issueNumber: isClaimCommit ? validIssueNumber : null,
+              holder: trailers['Claim-Holder'] || null,
+              sessionId: trailers['Claim-Session'] || null,
+              digest,
+              claimedAt,
+            };
+          }
+
+          function normalizeLabelNames(labels) {
+            if (!Array.isArray(labels)) return [];
+            return labels
+              .map((l) => (typeof l === 'string' ? l : l && typeof l.name === 'string' ? l.name : ''))
+              .map((s) => s.trim().toLowerCase())
+              .filter(Boolean);
+          }
+
+          function parseEventLabelsJson(raw) {
+            try {
+              const parsed = JSON.parse(String(raw || '[]'));
+              return normalizeLabelNames(parsed);
+            } catch {
+              return [];
+            }
+          }
+
+          async function githubGetJson(url, token, fetchImpl) {
+            const res = await fetchImpl(url, {
+              method: 'GET',
+              headers: {
+                Accept: 'application/vnd.github+json',
+                Authorization: `Bearer ${token}`,
+                'X-GitHub-Api-Version': '2022-11-28',
+                'User-Agent': 'ag-lock-guard',
+              },
+            });
+            const text = await res.text();
+            let json = null;
+            try {
+              json = text ? JSON.parse(text) : null;
+            } catch {
+              json = null;
+            }
+            return { status: res.status, ok: res.ok, json };
+          }
+
+          async function readHeldLock(repo, token, fetchImpl, apiOrigin) {
+            const refRes = await githubGetJson(`${apiOrigin}/repos/${repo}/git/ref/heads/ag-lock`, token, fetchImpl);
+            if (refRes.status === 404) {
+              return { exists: false, sha: null, refType: null, claim: null, error: null };
+            }
+            if (!refRes.ok) {
+              return { exists: null, sha: null, refType: null, claim: null, error: `lock_ref_http_${refRes.status}` };
+            }
+            const sha = String(refRes.json?.object?.sha || '').trim().toLowerCase();
+            const refType = String(refRes.json?.object?.type || '').trim().toLowerCase();
+            if (!sha) {
+              return { exists: null, sha: null, refType, claim: null, error: 'lock_ref_missing_sha' };
+            }
+            if (refType && refType !== 'commit') {
+              return { exists: true, sha, refType, claim: null, error: `invalid_lock_ref_type_${refType}` };
+            }
+            const commitRes = await githubGetJson(`${apiOrigin}/repos/${repo}/git/commits/${sha}`, token, fetchImpl);
+            if (!commitRes.ok) {
+              return { exists: true, sha, refType: refType || 'commit', claim: null, error: `lock_commit_http_${commitRes.status}` };
+            }
+            const claim = parseClaimCommitMessage(commitRes.json?.message || '');
+            return { exists: true, sha, refType: refType || 'commit', claim, error: null };
+          }
+
+          function formatLockAuditLines(lock) {
+            if (!lock) return ['- `ag-lock`: not inspected'];
+            if (lock.error) return [`- \`ag-lock\`: error (\`${lock.error}\`)${lock.sha ? ` sha=\`${lock.sha.slice(0, 12)}\`` : ''}`];
+            if (!lock.exists) return ['- `ag-lock`: absent'];
+            const c = lock.claim || {};
+            if (!c.isClaimCommit) {
+              return [`- \`ag-lock\`: held (legacy/non-claim commit \`${String(lock.sha || '').slice(0, 12)}\`)`];
+            }
+            return [
+              `- \`ag-lock\`: held \`${String(lock.sha || '').slice(0, 12)}\``,
+              `- \`Claim-Issue\`: \`#${c.issueNumber}\` | \`Claim-Holder\`: \`${c.holder || 'unknown'}\` | \`Claim-Session\`: \`${c.sessionId || 'unknown'}\``,
+              `- \`Claim-Digest\`: \`${c.digest || 'missing'}\``,
+            ];
+          }
+
+          async function evaluateAgLockGuard({
+            repo,
+            prNumber,
+            token,
+            eventName = 'pull_request',
+            eventAction = '',
+            prHeadSha = '',
+            eventLabels = [],
+            actor = '',
+            apiOrigin = 'https://api.github.com',
+            fetchImpl = globalThis.fetch,
+            now = new Date(),
+          }) {
+            const checkedAt = (now instanceof Date ? now : new Date(now)).toISOString();
+            const fallbackLabels = normalizeLabelNames(eventLabels);
+            if (eventName !== 'pull_request' || !repo || !Number.isInteger(Number(prNumber)) || Number(prNumber) <= 0) {
+              return {
+                pass: false,
+                code: 'invalid_event_context',
+                summary: `### ag-lock-guard: BLOCKED (\`invalid_event_context\`)\n\nUnexpected event \`${eventName}\` or missing PR number.`,
+                annotation: { level: 'error', title: 'ag-lock-guard BLOCKED', message: 'Invalid pull_request event context.' },
+              };
+            }
+            if (!token) {
+              return {
+                pass: false,
+                code: 'missing_token',
+                summary: '### ag-lock-guard: BLOCKED (`missing_token`)\n\nMissing GitHub token for read-only claim verification.',
+                annotation: { level: 'error', title: 'ag-lock-guard BLOCKED', message: 'Missing GitHub token.' },
+              };
+            }
+
+            const num = Number(prNumber);
+            let prRes;
+            try {
+              prRes = await githubGetJson(`${apiOrigin}/repos/${repo}/pulls/${num}`, token, fetchImpl);
+            } catch (err) {
+              if (fallbackLabels.includes(BREAK_GLASS_LABEL)) {
+                const lines = [
+                  '## BREAK-GLASS AUDIT BANNER (`ag-lock:break-glass`)',
+                  '',
+                  `> **Passed via \`${BREAK_GLASS_LABEL}\` while GitHub PR API fetch failed.**`,
+                  '',
+                  `- **Repo / PR:** \`${repo}#${num}\``,
+                  `- **Head SHA:** \`${prHeadSha || 'unknown'}\``,
+                  `- **Actor:** \`${actor || 'unknown'}\` | **Event:** \`${eventName}:${eventAction || 'unknown'}\``,
+                  `- **Checked At:** \`${checkedAt}\``,
+                  `- **API Error:** \`pr_fetch_network_error\``,
+                ];
+                return {
+                  pass: true,
+                  code: 'break_glass_api_fallback',
+                  summary: lines.join('\n'),
+                  annotation: {
+                    level: 'warning',
+                    title: 'ag-lock-guard BREAK-GLASS',
+                    message: `PR #${num} bypassed ag-lock-guard via ${BREAK_GLASS_LABEL} (actor=${actor || 'unknown'}, pr_fetch_network_error).`,
+                  },
+                };
+              }
+              return {
+                pass: false,
+                code: 'pr_fetch_failed',
+                summary: `### ag-lock-guard: BLOCKED (\`pr_fetch_failed\`)\n\nCould not fetch \`${repo}#${num}\` from GitHub API (${String(err?.message || 'network error').slice(0, 120)}).`,
+                annotation: { level: 'error', title: 'ag-lock-guard BLOCKED', message: `Failed to fetch PR #${num} from GitHub API.` },
+              };
+            }
+
+            if (!prRes.ok || !prRes.json) {
+              if (fallbackLabels.includes(BREAK_GLASS_LABEL)) {
+                const lines = [
+                  '## BREAK-GLASS AUDIT BANNER (`ag-lock:break-glass`)',
+                  '',
+                  `> **Passed via \`${BREAK_GLASS_LABEL}\` while GitHub PR API returned HTTP \`${prRes.status}\`.**`,
+                  '',
+                  `- **Repo / PR:** \`${repo}#${num}\``,
+                  `- **Head SHA:** \`${prHeadSha || 'unknown'}\``,
+                  `- **Actor:** \`${actor || 'unknown'}\` | **Event:** \`${eventName}:${eventAction || 'unknown'}\``,
+                  `- **Checked At:** \`${checkedAt}\``,
+                ];
+                return {
+                  pass: true,
+                  code: 'break_glass_api_fallback',
+                  summary: lines.join('\n'),
+                  annotation: {
+                    level: 'warning',
+                    title: 'ag-lock-guard BREAK-GLASS',
+                    message: `PR #${num} bypassed ag-lock-guard via ${BREAK_GLASS_LABEL} (actor=${actor || 'unknown'}, http_${prRes.status}).`,
+                  },
+                };
+              }
+              return {
+                pass: false,
+                code: `pr_fetch_http_${prRes.status}`,
+                summary: `### ag-lock-guard: BLOCKED (\`pr_fetch_http_${prRes.status}\`)\n\nGitHub API returned HTTP \`${prRes.status}\` for \`${repo}#${num}\`.`,
+                annotation: { level: 'error', title: 'ag-lock-guard BLOCKED', message: `GitHub API HTTP ${prRes.status} fetching PR #${num}.` },
+              };
+            }
+
+            const pr = prRes.json;
+            const headSha = String(pr.head?.sha || prHeadSha || 'unknown');
+            const prAuthor = String(pr.user?.login || 'unknown');
+            const labels = normalizeLabelNames(pr.labels);
+            const hasBreakGlass = labels.includes(BREAK_GLASS_LABEL);
+            const hasJasonOverride = labels.includes(OVERRIDE_LABEL);
+            const linkedNumbers = extractGuardedIssueNumbers(`${pr.title || ''}\n${pr.body || ''}`, repo);
+
+            if (hasBreakGlass) {
+              let lock = null;
+              try {
+                lock = await readHeldLock(repo, token, fetchImpl, apiOrigin);
+              } catch {
+                lock = { exists: null, sha: null, claim: null, error: 'lock_fetch_network_error' };
+              }
+              const lines = [
+                '## BREAK-GLASS AUDIT BANNER (`ag-lock:break-glass`)',
+                '',
+                `> **WARNING: \`ag-lock-guard\` check bypassed via \`${BREAK_GLASS_LABEL}\`. This pass is audited.**`,
+                '',
+                `- **Repo / PR:** \`${repo}#${num}\``,
+                `- **Head SHA:** \`${headSha}\``,
+                `- **PR Author / Actor:** \`${prAuthor}\` / \`${actor || 'unknown'}\``,
+                `- **Event:** \`${eventName}:${eventAction || 'unknown'}\``,
+                `- **Referenced Issues:** ${linkedNumbers.length > 0 ? linkedNumbers.map((n) => `\`#${n}\``).join(', ') : 'none'}`,
+                `- **Checked At:** \`${checkedAt}\``,
+                ...formatLockAuditLines(lock),
+              ];
+              return {
+                pass: true,
+                code: 'break_glass_bypass',
+                summary: lines.join('\n'),
+                annotation: {
+                  level: 'warning',
+                  title: 'ag-lock-guard BREAK-GLASS',
+                  message: `AUDITED BYPASS: PR #${num} (${headSha.slice(0, 12)}) passed via ${BREAK_GLASS_LABEL} (actor=${actor || 'unknown'}, refs=${linkedNumbers.map((n) => '#' + n).join(',') || 'none'}).`,
+                },
+              };
+            }
+
+            if (isDependabotAuthor(prAuthor)) {
+              return {
+                pass: true,
+                code: 'dependabot_exempt',
+                summary: `### ag-lock-guard: PASS (\`dependabot_exempt\`)\n\n- **PR:** \`${repo}#${num}\` by \`${prAuthor}\`\n- Automated Dependabot PR passes automatically.`,
+                annotation: null,
+              };
+            }
+
+            if (linkedNumbers.length === 0) {
+              return {
+                pass: true,
+                code: 'no_queue_issue_linked',
+                summary: `### ag-lock-guard: PASS (\`no_queue_issue_linked\`)\n\n- **PR:** \`${repo}#${num}\` (\`${headSha.slice(0, 12)}\`)\n- Closes or references no \`q:*\` queue issue — ad-hoc PR passes automatically.`,
+                annotation: null,
+              };
+            }
+
+            let lock = null;
+            try {
+              lock = await readHeldLock(repo, token, fetchImpl, apiOrigin);
+            } catch {
+              return {
+                pass: false,
+                code: 'lock_fetch_failed',
+                summary: `### ag-lock-guard: BLOCKED (\`lock_fetch_failed\`)\n\nNetwork error reading \`refs/heads/ag-lock\` on \`${repo}\`. Retry or apply \`${BREAK_GLASS_LABEL}\` if urgent.`,
+                annotation: { level: 'error', title: 'ag-lock-guard BLOCKED', message: 'Failed to read refs/heads/ag-lock.' },
+              };
+            }
+
+            if (lock.error) {
+              return {
+                pass: false,
+                code: lock.error,
+                summary: `### ag-lock-guard: BLOCKED (\`${lock.error}\`)\n\nCould not inspect \`refs/heads/ag-lock\` on \`${repo}\`. Apply \`${BREAK_GLASS_LABEL}\` if the lock ref or API is broken.`,
+                annotation: { level: 'error', title: 'ag-lock-guard BLOCKED', message: `Could not inspect ag-lock (${lock.error}).` },
+              };
+            }
+
+            const guardedIssues = [];
+            const ignoredIssues = [];
+            for (const issueNum of linkedNumbers) {
+              let issueRes;
+              try {
+                issueRes = await githubGetJson(`${apiOrigin}/repos/${repo}/issues/${issueNum}`, token, fetchImpl);
+              } catch {
+                return {
+                  pass: false,
+                  code: 'issue_fetch_failed',
+                  summary: `### ag-lock-guard: BLOCKED (\`issue_fetch_failed\`)\n\nNetwork error reading \`${repo}#${issueNum}\`.`,
+                  annotation: { level: 'error', title: 'ag-lock-guard BLOCKED', message: `Failed to fetch issue #${issueNum}.` },
+                };
+              }
+              if (issueRes.status === 404) {
+                ignoredIssues.push(`#${issueNum} (not found)`);
+                continue;
+              }
+              if (!issueRes.ok || !issueRes.json) {
+                return {
+                  pass: false,
+                  code: `issue_fetch_http_${issueRes.status}`,
+                  summary: `### ag-lock-guard: BLOCKED (\`issue_fetch_http_${issueRes.status}\`)\n\nGitHub API returned HTTP \`${issueRes.status}\` reading \`${repo}#${issueNum}\`.`,
+                  annotation: { level: 'error', title: 'ag-lock-guard BLOCKED', message: `GitHub API HTTP ${issueRes.status} fetching issue #${issueNum}.` },
+                };
+              }
+              const issue = issueRes.json;
+              if (issue.pull_request) {
+                ignoredIssues.push(`#${issueNum} (PR)`);
+                continue;
+              }
+              const issueState = String(issue.state || '').trim().toLowerCase();
+              const issueLabels = normalizeLabelNames(issue.labels);
+              const hasQLabel = issueLabels.some((l) => l.startsWith('q:'));
+              const isHeldClaimIssue =
+                lock.exists === true &&
+                lock.claim?.isClaimCommit === true &&
+                lock.claim.issueNumber === issueNum;
+
+              if (issueState === 'open' && (hasQLabel || isHeldClaimIssue)) {
+                guardedIssues.push({
+                  number: issueNum,
+                  state: issueState,
+                  labels: issueLabels,
+                  reason: hasQLabel ? 'q_label' : 'held_claim_issue',
+                });
+              } else {
+                ignoredIssues.push(`#${issueNum} (${issueState}, labels=[${issueLabels.join(', ')}])`);
+              }
+            }
+
+            if (guardedIssues.length === 0) {
+              return {
+                pass: true,
+                code: 'no_open_q_issue_linked',
+                summary: [
+                  '### ag-lock-guard: PASS (`no_open_q_issue_linked`)',
+                  '',
+                  `- **PR:** \`${repo}#${num}\` (\`${headSha.slice(0, 12)}\`)`,
+                  `- **Ignored refs:** ${ignoredIssues.join(', ') || 'none'}`,
+                  '- No open `q:*` issue or held `Claim-Issue` targeted — passes automatically.',
+                ].join('\n'),
+                annotation: null,
+              };
+            }
+
+            const guardedSummary = guardedIssues
+              .map((i) => `#${i.number} ([${i.labels.join(', ') || i.reason}])`)
+              .join(', ');
+            const allBlocked = guardedIssues.every((i) => i.labels.includes('q:blocked'));
+
+            if (hasJasonOverride) {
+              const conflictsWithOtherClaim =
+                lock.exists === true &&
+                lock.claim?.isClaimCommit === true &&
+                lock.claim.issueNumber !== null &&
+                !guardedIssues.some((i) => i.number === lock.claim.issueNumber);
+
+              if (conflictsWithOtherClaim && !allBlocked) {
+                return {
+                  pass: false,
+                  code: 'jason_override_conflicts_with_held_lock',
+                  summary: [
+                    '### ag-lock-guard: BLOCKED (`jason_override_conflicts_with_held_lock`)',
+                    '',
+                    `- **PR:** \`${repo}#${num}\` (\`${headSha.slice(0, 12)}\`)`,
+                    `- **Target queue issue(s):** ${guardedSummary}`,
+                    ...formatLockAuditLines(lock),
+                    '',
+                    `\`${OVERRIDE_LABEL}\` cannot bypass a conflicting \`ag-lock\` held for \`#${lock.claim.issueNumber}\` on non-\`q:blocked\` issue(s). Wait for \`#${lock.claim.issueNumber}\` to finish, mark manual work \`q:blocked\` per \`bossman-brain#133\`, or apply \`${BREAK_GLASS_LABEL}\` if urgent.`,
+                  ].join('\n'),
+                  annotation: {
+                    level: 'error',
+                    title: 'ag-lock-guard BLOCKED',
+                    message: `${OVERRIDE_LABEL} conflicts with held ag-lock for #${lock.claim.issueNumber} (target is not q:blocked).`,
+                  },
+                };
+              }
+
+              const note = conflictsWithOtherClaim && allBlocked
+                ? `Manual \`q:blocked\` coexistence with held \`ag-lock\` for \`#${lock.claim.issueNumber}\` (\`bossman-brain#133\`).`
+                : 'No conflicting `ag-lock` for another issue.';
+              return {
+                pass: true,
+                code: 'jason_override',
+                summary: [
+                  `### ag-lock-guard: PASS (\`jason_override\`)`,
+                  '',
+                  `- **PR:** \`${repo}#${num}\` (\`${headSha.slice(0, 12)}\`)`,
+                  `- **Actor:** \`${actor || 'unknown'}\` | **Label:** \`${OVERRIDE_LABEL}\``,
+                  `- **Target queue issue(s):** ${guardedSummary}`,
+                  ...formatLockAuditLines(lock),
+                  `- **Note:** ${note}`,
+                ].join('\n'),
+                annotation: {
+                  level: 'notice',
+                  title: 'ag-lock-guard jason-override',
+                  message: `PR #${num} passed via ${OVERRIDE_LABEL} (actor=${actor || 'unknown'}).`,
+                },
+              };
+            }
+
+            const remediations = [
+              '1. Claim the issue via Option 4 `ag-lock-claim.mjs` and include `Claim-Nonce: <nonce>` on its own line in the PR body (never in comments).',
+              `2. For a Jason-steered manual run (no starter claim), add the \`${OVERRIDE_LABEL}\` PR label.`,
+              `3. For break-glass recovery when the barrier itself is the cork, add the \`${BREAK_GLASS_LABEL}\` PR label (audited bypass).`,
+            ];
+
+            if (!lock.exists) {
+              return {
+                pass: false,
+                code: 'ag_lock_absent',
+                summary: [
+                  '### ag-lock-guard: BLOCKED (`ag_lock_absent`)',
+                  '',
+                  `- **PR:** \`${repo}#${num}\` (\`${headSha.slice(0, 12)}\`)`,
+                  `- **Target queue issue(s):** ${guardedSummary}`,
+                  '- **`ag-lock`:** absent (no active claim held on this repository).',
+                  '',
+                  ...remediations,
+                ].join('\n'),
+                annotation: {
+                  level: 'error',
+                  title: 'ag-lock-guard BLOCKED',
+                  message: `PR #${num} targets queue issue(s) (${guardedIssues.map((i) => '#' + i.number).join(', ')}) with no held refs/heads/ag-lock.`,
+                },
+              };
+            }
+
+            if (!lock.claim || !lock.claim.isClaimCommit || !lock.claim.hasValidDigest) {
+              return {
+                pass: false,
+                code: 'legacy_or_invalid_claim_commit',
+                summary: [
+                  '### ag-lock-guard: BLOCKED (`legacy_or_invalid_claim_commit`)',
+                  '',
+                  `- **PR:** \`${repo}#${num}\` (\`${headSha.slice(0, 12)}\`)`,
+                  `- **Target queue issue(s):** ${guardedSummary}`,
+                  ...formatLockAuditLines(lock),
+                  '',
+                  'Held `refs/heads/ag-lock` does not carry valid Option 4 `Claim-Version: 1`, `Claim-Issue`, and `Claim-Digest: sha256:<64-hex>` trailers.',
+                  '',
+                  ...remediations,
+                ].join('\n'),
+                annotation: {
+                  level: 'error',
+                  title: 'ag-lock-guard BLOCKED',
+                  message: `Held ag-lock (${String(lock.sha || '').slice(0, 12)}) lacks valid Option 4 claim trailers/digest.`,
+                },
+              };
+            }
+
+            const mismatchedIssues = guardedIssues.filter((i) => i.number !== lock.claim.issueNumber);
+            if (mismatchedIssues.length > 0) {
+              return {
+                pass: false,
+                code: 'claim_issue_mismatch',
+                summary: [
+                  '### ag-lock-guard: BLOCKED (`claim_issue_mismatch`)',
+                  '',
+                  `- **PR:** \`${repo}#${num}\` (\`${headSha.slice(0, 12)}\`)`,
+                  `- **Target queue issue(s):** ${guardedSummary}`,
+                  ...formatLockAuditLines(lock),
+                  '',
+                  `PR targets ${mismatchedIssues.map((i) => '`#' + i.number + '`').join(', ')}, which does not match held \`Claim-Issue: #${lock.claim.issueNumber}\`.`,
+                  '',
+                  ...remediations,
+                ].join('\n'),
+                annotation: {
+                  level: 'error',
+                  title: 'ag-lock-guard BLOCKED',
+                  message: `PR #${num} targets ${mismatchedIssues.map((i) => '#' + i.number).join(', ')} but ag-lock is held for #${lock.claim.issueNumber}.`,
+                },
+              };
+            }
+
+            const nonces = extractClaimNonces(pr.body || '');
+            if (nonces.length === 0) {
+              return {
+                pass: false,
+                code: 'missing_claim_nonce',
+                summary: [
+                  '### ag-lock-guard: BLOCKED (`missing_claim_nonce`)',
+                  '',
+                  `- **PR:** \`${repo}#${num}\` (\`${headSha.slice(0, 12)}\`)`,
+                  `- **Target queue issue(s):** ${guardedSummary}`,
+                  ...formatLockAuditLines(lock),
+                  '',
+                  'PR body does not include a `Claim-Nonce: <nonce>` line matching the held claim commit digest.',
+                  '',
+                  ...remediations,
+                ].join('\n'),
+                annotation: {
+                  level: 'error',
+                  title: 'ag-lock-guard BLOCKED',
+                  message: `PR #${num} is missing Claim-Nonce matching held ag-lock claim commit for #${lock.claim.issueNumber}.`,
+                },
+              };
+            }
+
+            if (nonces.length > 1) {
+              return {
+                pass: false,
+                code: 'conflicting_claim_nonces',
+                summary: [
+                  '### ag-lock-guard: BLOCKED (`conflicting_claim_nonces`)',
+                  '',
+                  `- **PR:** \`${repo}#${num}\` (\`${headSha.slice(0, 12)}\`)`,
+                  `- **Target queue issue(s):** ${guardedSummary}`,
+                  ...formatLockAuditLines(lock),
+                  '',
+                  `PR body contains ${nonces.length} distinct \`Claim-Nonce\` values (values redacted). Supply only the single nonce matching \`Claim-Digest\`.`,
+                  '',
+                  ...remediations,
+                ].join('\n'),
+                annotation: {
+                  level: 'error',
+                  title: 'ag-lock-guard BLOCKED',
+                  message: `PR #${num} contains multiple conflicting Claim-Nonce values (redacted).`,
+                },
+              };
+            }
+
+            const computedDigest = computeClaimDigest(nonces[0]);
+            if (!digestsMatch(lock.claim.digest, computedDigest)) {
+              return {
+                pass: false,
+                code: 'claim_digest_mismatch',
+                summary: [
+                  '### ag-lock-guard: BLOCKED (`claim_digest_mismatch`)',
+                  '',
+                  `- **PR:** \`${repo}#${num}\` (\`${headSha.slice(0, 12)}\`)`,
+                  `- **Target queue issue(s):** ${guardedSummary}`,
+                  ...formatLockAuditLines(lock),
+                  '- **Provided `Claim-Nonce`:** present (redacted) — SHA-256 digest does **not** match.',
+                  '',
+                  ...remediations,
+                ].join('\n'),
+                annotation: {
+                  level: 'error',
+                  title: 'ag-lock-guard BLOCKED',
+                  message: `PR #${num} Claim-Nonce does not match Claim-Digest on held ag-lock for #${lock.claim.issueNumber}.`,
+                },
+              };
+            }
+
+            return {
+              pass: true,
+              code: 'claim_verified',
+              summary: [
+                '### ag-lock-guard: PASS (`claim_verified`)',
+                '',
+                `- **PR:** \`${repo}#${num}\` (\`${headSha.slice(0, 12)}\`)`,
+                `- **Target queue issue(s):** ${guardedSummary}`,
+                ...formatLockAuditLines(lock),
+                '- **`Claim-Nonce`:** matched `Claim-Digest` (nonce value redacted).',
+              ].join('\n'),
+              annotation: null,
+            };
+          }
+
+          function writeStepSummary(summaryPath, markdown) {
+            if (!summaryPath) return;
+            try {
+              fs.appendFileSync(summaryPath, `${markdown}\n`, 'utf8');
+            } catch {
+              // ignore summary write failures
+            }
+          }
+
+          function emitAnnotation(annotation) {
+            if (!annotation) return;
+            const safeMsg = String(annotation.message || '').replace(/\r?\n/g, ' ');
+            const safeTitle = String(annotation.title || 'ag-lock-guard').replace(/[,:\r\n]/g, ' ');
+            console.log(`::${annotation.level} title=${safeTitle}::${safeMsg}`);
+          }
+
+          async function main() {
+            const result = await evaluateAgLockGuard({
+              repo: process.env.GITHUB_REPOSITORY || '',
+              prNumber: Number.parseInt(process.env.PR_NUMBER || '', 10),
+              token: process.env.GH_TOKEN || '',
+              eventName: process.env.EVENT_NAME || '',
+              eventAction: process.env.EVENT_ACTION || '',
+              prHeadSha: process.env.PR_HEAD_SHA || '',
+              eventLabels: parseEventLabelsJson(process.env.EVENT_LABELS_JSON || '[]'),
+              actor: process.env.ACTOR || '',
+            });
+            writeStepSummary(process.env.GITHUB_STEP_SUMMARY || '', result.summary);
+            emitAnnotation(result.annotation);
+            console.log(`ag-lock-guard result: pass=${result.pass} code=${result.code}`);
+            if (!result.pass) {
+              process.exitCode = 1;
+            }
+          }
+          // AG_LOCK_GUARD_END
+
+          main().catch((err) => {
+            console.error(`::error title=ag-lock-guard ERROR::Unexpected failure: ${String(err?.message || err).replace(/\r?\n/g, ' ').slice(0, 200)}`);
+            process.exitCode = 1;
+          });
+          NODE_EOF

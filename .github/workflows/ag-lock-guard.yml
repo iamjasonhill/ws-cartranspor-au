@@ -1,7 +1,12 @@
 name: ag-lock-guard
 
 on:
-  workflow_call:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review, labeled, unlabeled]
+
+concurrency:
+  group: ag-lock-guard-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read

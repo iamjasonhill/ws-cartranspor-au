@@ -1,5 +1,6 @@
 ---
-
+const quoteFormAction = 'https://quoting.cartransport.au/quote/vehicle';
+const sourcePath = Astro.url.pathname || '/';
 ---
 
 <section class="relative bg-slate-900 border-b border-slate-800 overflow-hidden">
@@ -91,12 +92,25 @@
       >
       </div>
       <h2 class="text-2xl font-bold text-slate-800 mb-2">Get Instant Quote</h2>
-      <p class="text-slate-600 text-sm mb-6">
-        Enter your details below, then continue to the secure quote form.
+      <p id="hero-quote-explainer" class="text-slate-600 text-sm mb-6">
+        Start your vehicle transport quote here to save retyping when comparing options. Submitting
+        opens the secure quote form on quoting.cartransport.au with your pickup, dropoff, and
+        vehicle pre-filled — no quote is lodged and nothing is emailed until you add your contact
+        details and submit there.
       </p>
 
-      <div class="space-y-4">
-        <div class="grid grid-cols-2 gap-4">
+      <form
+        method="get"
+        action={quoteFormAction}
+        aria-describedby="hero-quote-explainer"
+        data-hero-quote-form
+        class="space-y-4"
+      >
+        <input type="hidden" name="source_site" value="cartransport.au" />
+        <input type="hidden" name="source_path" value={sourcePath} />
+        <input type="hidden" name="intent_type" value="quote_vehicle" />
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
             <label
               for="hero-pickup"
@@ -104,10 +118,17 @@
             >
             <input
               id="hero-pickup"
+              name="from"
               type="text"
+              maxlength="120"
+              autocomplete="off"
+              aria-describedby="hero-pickup-hint"
               placeholder="Postcode or Suburb"
               class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-brand-orange-500 focus:border-brand-orange-500 outline-none text-slate-700 bg-slate-50"
             />
+            <p id="hero-pickup-hint" class="mt-1 text-xs text-slate-600">
+              Suburb or postcode, e.g. Brisbane 4000.
+            </p>
           </div>
           <div>
             <label
@@ -116,10 +137,17 @@
             >
             <input
               id="hero-dropoff"
+              name="to"
               type="text"
+              maxlength="120"
+              autocomplete="off"
+              aria-describedby="hero-dropoff-hint"
               placeholder="Postcode or Suburb"
               class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-brand-orange-500 focus:border-brand-orange-500 outline-none text-slate-700 bg-slate-50"
             />
+            <p id="hero-dropoff-hint" class="mt-1 text-xs text-slate-600">
+              Suburb or postcode, e.g. Sydney 2000.
+            </p>
           </div>
         </div>
 
@@ -131,23 +159,176 @@
           >
           <input
             id="hero-vehicle"
+            name="vehicle"
             type="text"
+            maxlength="120"
+            autocomplete="off"
+            aria-describedby="hero-vehicle-hint"
             placeholder="e.g. Toyota Camry"
             class="w-full px-4 py-2 border border-slate-200 rounded-lg focus:ring-2 focus:ring-brand-orange-500 focus:border-brand-orange-500 outline-none text-slate-700 bg-slate-50"
           />
+          <p id="hero-vehicle-hint" class="mt-1 text-xs text-slate-600">
+            Make and model, e.g. Toyota Camry.
+          </p>
         </div>
 
-        <a
-          href="https://quoting.cartransport.au/quote/vehicle"
-          class="block w-full bg-gradient-to-r from-brand-orange-500 to-brand-orange-600 text-white font-bold py-3.5 rounded-lg shadow-lg mt-2 text-center"
+        <button
+          type="submit"
+          class="block w-full cursor-pointer bg-gradient-to-r from-brand-orange-500 to-brand-orange-600 hover:from-brand-orange-600 hover:to-brand-orange-700 text-white font-bold py-3.5 rounded-lg shadow-lg mt-2 text-center transition-colors"
         >
           Continue to Quote →
-        </a>
+        </button>
 
-        <p class="text-xs text-center text-slate-500 mt-4">
+        <p class="text-xs text-center text-slate-600 mt-4">
           Free to use • No obligation • 24/7 support
         </p>
-      </div>
+      </form>
+      <script is:inline>
+        (() => {
+          const form = document.querySelector('form[data-hero-quote-form]');
+          if (!form || form.dataset.heroQuoteBound === 'true') return;
+          form.dataset.heroQuoteBound = 'true';
+
+          const campaignKeys = [
+            'utm_source',
+            'utm_medium',
+            'utm_campaign',
+            'utm_term',
+            'utm_content',
+            'utm_id',
+            'utm_source_platform',
+          ];
+          const clickIdKeys = ['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid'];
+          const attributionSlot = 'mh_lead_attribution_v1';
+          const placeholderRe =
+            /^(?:should-not-.*|control(?:[-_].*)?|test|fake|dummy|example|null|undefined)$/i;
+
+          function isSensitive(value) {
+            let candidate = String(value || '');
+            const patterns = [
+              /(?:@|%40)/i,
+              /(?<!\d)(?:\+?61|0)[2-478](?:[\s.-]?\d){8}(?!\d)/,
+              /(?:\(0[2-478]\)|\+61\s*\(?0?\)?[2-478])(?:[\s.-]?\d){6,10}(?!\d)/,
+              /(?<!\d)\d{2,4}[\s.-]\d{3,4}[\s.-]\d{3,4}(?!\d)/,
+              /(?<!\d)\+(?:[1-9]\d{0,3})(?:[\s.-]?\d){7,14}(?!\d)/,
+              /(?:https?:\/\/|\/\/|[?&][A-Za-z0-9_-]+=)/i,
+            ];
+            for (let layer = 0; layer <= 3; layer += 1) {
+              for (let i = 0; i < patterns.length; i += 1) {
+                if (patterns[i].test(candidate)) return true;
+              }
+              if (!/%[0-9a-f]{2}/i.test(candidate)) break;
+              try {
+                const decoded = decodeURIComponent(candidate);
+                if (decoded === candidate) break;
+                candidate = decoded;
+              } catch {
+                return true;
+              }
+            }
+            return false;
+          }
+
+          function cleanValue(value, maxLen) {
+            const cleaned = String(value || '')
+              .trim()
+              .replace(/[\u0000-\u001F\u007F\uFFFD]/g, '')
+              .slice(0, maxLen || 120);
+            if (!cleaned || isSensitive(cleaned)) return '';
+            return cleaned;
+          }
+
+          function cleanClickId(value) {
+            const cleaned = cleanValue(value, 256);
+            if (!cleaned || !/^[A-Za-z0-9._:-]+$/.test(cleaned) || placeholderRe.test(cleaned)) {
+              return '';
+            }
+            return cleaned;
+          }
+
+          function makeLeadIntentId() {
+            let rand = Math.random().toString(36).slice(2, 12);
+            if (window.crypto && window.crypto.getRandomValues) {
+              const buf = new Uint32Array(2);
+              window.crypto.getRandomValues(buf);
+              rand = Array.from(buf, (n) => n.toString(36)).join('');
+            }
+            return ('li_cartransport_au_' + Date.now().toString(36) + '_' + rand).slice(0, 120);
+          }
+
+          function setHidden(name, value) {
+            let existing = null;
+            const inputs = form.querySelectorAll('input[type="hidden"]');
+            for (let i = 0; i < inputs.length; i += 1) {
+              if (inputs[i].getAttribute('name') === name) {
+                existing = inputs[i];
+                break;
+              }
+            }
+            if (!existing) {
+              existing = document.createElement('input');
+              existing.setAttribute('type', 'hidden');
+              existing.setAttribute('name', name);
+              form.appendChild(existing);
+            }
+            existing.setAttribute('value', value);
+          }
+
+          function readStored() {
+            try {
+              const raw = window.sessionStorage && window.sessionStorage.getItem(attributionSlot);
+              if (!raw) return {};
+              const parsed = JSON.parse(raw);
+              return parsed && parsed.params && typeof parsed.params === 'object'
+                ? parsed.params
+                : {};
+            } catch {
+              return {};
+            }
+          }
+
+          form.addEventListener('submit', () => {
+            try {
+              const textInputs = form.querySelectorAll('input[type="text"]');
+              for (let t = 0; t < textInputs.length; t += 1) {
+                textInputs[t].value = textInputs[t].value.trim();
+              }
+
+              const leadInput = form.querySelector('input[type="hidden"][name="lead_intent_id"]');
+              if (!leadInput || !leadInput.value) {
+                setHidden('lead_intent_id', makeLeadIntentId());
+              }
+
+              const stored = readStored();
+              const urlParams = new URLSearchParams(window.location.search || '');
+
+              for (let i = 0; i < campaignKeys.length; i += 1) {
+                const key = campaignKeys[i];
+                const val = cleanValue(urlParams.get(key) || stored[key], 120);
+                if (val) setHidden(key, val);
+              }
+              for (let i = 0; i < clickIdKeys.length; i += 1) {
+                const key = clickIdKeys[i];
+                const val = cleanClickId(urlParams.get(key) || stored[key]);
+                if (val) setHidden(key, val);
+              }
+
+              if (typeof window.mmTrack === 'function') {
+                window.mmTrack('quote_vehicle_click', {
+                  interaction_type: 'quote',
+                  lead_type: 'vehicle_quote',
+                  quote_type: 'vehicle',
+                  quote_host: 'quoting.cartransport.au',
+                  handoff_event_name: 'quote_vehicle_click',
+                  cta_location: 'hero_quote_card',
+                });
+              }
+            } catch {
+              // Preserve native GET form submission if client enrichment fails.
+            }
+          });
+        })();
+      </script>
     </div>
   </div>
 </section>

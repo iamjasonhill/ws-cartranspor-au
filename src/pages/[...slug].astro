@@ -16,7 +16,7 @@ const hasContentH1 = headings.some((heading) => heading.depth === 1);
 ---
 
 <Layout title={post.data.title} description={post.data.description} type="article">
-  <main class="container mx-auto px-4 py-8">
+  <div class="container mx-auto px-4 py-8">
     <article class="prose lg:prose-xl mx-auto">
       {!hasContentH1 && <h1>{post.data.title}</h1>}
       <div class="text-sm text-gray-500 mb-8">
@@ -37,5 +37,5 @@ const hasContentH1 = headings.some((heading) => heading.depth === 1);
         )
       }
     </article>
-  </main>
+  </div>
 </Layout>

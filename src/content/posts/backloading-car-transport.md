@@ -60,12 +60,12 @@ author: 'Vehicle Transport Australia'
 <h3>6.3 Is backloading car transport safe?</h3>
 <p>Backloading car transport is safe when choosing a reputable and experienced transport provider. These providers have strict safety protocols to protect your vehicle during transportation. From secure loading and unloading to careful handling, your vehicle will be well taken care of throughout the journey.</p>
 <h3>6.4 Can I transport personal items along with my vehicle during backloading?</h3>
-<p>Some backloading car transport services allow you to transport personal items with your vehicle. However, there may be restrictions on the type and quantity of items that can be transported. It's important to check with the transport provider beforehand and ensure your personal items comply with their guidelines.</p>
+<p>Standard quotes are for an empty vehicle — but you can always include goods in your car. Every quote includes at least one option that allows it; it just isn't on every individual carrier option, so tell us when quoting and we'll point you to the right one. One carrier service never allows personal items on any route, and another excludes them on routes to Western Australia. Where permitted, items must follow the carrier's weight and packing rules, packed neatly in the boot or below the rear window line so driver visibility stays clear. Personal items travel at your own risk and are excluded from any carrier cover scheme, and valuables, cash, electronics, fragile items, fuel cans, gas bottles, aerosols, batteries, weapons, or perishables are never allowed.</p>
 <h2>7. Tips for a Smooth Backloading Experience</h2>
 <p>To ensure a smooth and hassle-free backloading car transport experience, consider the following tips:</p>
 <ol>
 <li>Plan in advance: Book your backloading service well in advance to secure your spot and avoid any last-minute complications.</li>
-<li>Prepare your vehicle: Clean your vehicle and remove any personal belongings before the transport. This ensures a smooth loading process and minimizes the risk of damage or loss.</li>
+<li>Prepare your vehicle: Clean your vehicle and either remove personal belongings for a standard empty-vehicle quote or, if you selected a carrier option that permits goods in your car, pack permitted items neatly in the boot or below the rear window line. Keep valuables, cash, electronics, fragile items, and dangerous or prohibited goods out of the vehicle.</li>
 <li>Communicate with the transport provider: Maintain open communication with the transport provider and provide accurate information about your vehicle and any specific requirements you may have.</li>
 <li>Inspect your vehicle upon delivery: Thoroughly inspect it to ensure that it has arrived in the same condition as when it was loaded. Note any damages or discrepancies and inform the transport provider immediately.</li>
 </ol>

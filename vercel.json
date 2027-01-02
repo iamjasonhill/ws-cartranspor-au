@@ -52,11 +52,6 @@
       "source": "/quote-capability.json",
       "destination": "https://quoting.cartransport.au/quote-capability.json",
       "permanent": true
-    },
-    {
-      "source": "/.well-known/ai-plugin.json",
-      "destination": "https://quoting.cartransport.au/.well-known/ai-plugin.json",
-      "permanent": true
     }
   ],
   "headers": [
@@ -93,7 +88,7 @@
         },
         {
           "key": "Link",
-          "value": "</.well-known/api-catalog>; rel=\"api-catalog\"; type=\"application/linkset+json\", </agents/>; rel=\"help\"; type=\"text/html\"; title=\"Cartransport Agent/API documentation\", </index.md>; rel=\"alternate\"; type=\"text/markdown\"; title=\"Markdown homepage summary\", </llms.txt>; rel=\"alternate\"; type=\"text/plain\"; title=\"LLMs guidance\", </.well-known/llms.txt>; rel=\"alternate\"; type=\"text/plain\"; title=\"Well-known LLMs guidance\", </.well-known/ai-catalog.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Marketing site AI catalog\", </.well-known/agent-skills/index.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Agent skills discovery index\", </bossman-site-manifest.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Bossman site manifest\", </quote-capability.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Quote capability manifest\", </.well-known/ai-plugin.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Quote AI plugin compatibility manifest\", </openapi.json>; rel=\"service-desc\"; type=\"application/vnd.oai.openapi+json\"; title=\"Quote OpenAPI description\""
+          "value": "</.well-known/api-catalog>; rel=\"api-catalog\"; type=\"application/linkset+json\", </agents/>; rel=\"help\"; type=\"text/html\"; title=\"Cartransport Agent/API documentation\", </index.md>; rel=\"alternate\"; type=\"text/markdown\"; title=\"Markdown homepage summary\", </llms.txt>; rel=\"alternate\"; type=\"text/plain\"; title=\"LLMs guidance\", </.well-known/llms.txt>; rel=\"alternate\"; type=\"text/plain\"; title=\"Well-known LLMs guidance\", </.well-known/ai-catalog.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Marketing site AI catalog\", </.well-known/agent-skills/index.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Agent skills discovery index\", </bossman-site-manifest.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Bossman site manifest\", </quote-capability.json>; rel=\"service-desc\"; type=\"application/json\"; title=\"Quote capability manifest\", </openapi.json>; rel=\"service-desc\"; type=\"application/vnd.oai.openapi+json\"; title=\"Quote OpenAPI description\""
         },
         {
           "key": "Vary",

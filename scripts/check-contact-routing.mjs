@@ -6,13 +6,9 @@ const canonicalContactUrl = 'https://cartransport.au/contact/';
 const onDomainContactPath = '/contact/';
 const offDomainContactUrl = 'https://quoting.cartransport.au/contact';
 const read = (path) => readFileSync(resolve(root, path), 'utf8');
-const netlify = read('netlify.toml');
 const cfRedirects = read('public/_redirects');
 const cfMiddleware = read('functions/_middleware.ts');
 
-if (/from\s*=\s*"\/contact\/"/.test(netlify)) {
-  throw new Error('netlify.toml must not redirect /contact/');
-}
 if (/^\/contact\/\s+/m.test(cfRedirects)) {
   throw new Error('public/_redirects must not redirect /contact/');
 }
@@ -31,14 +27,6 @@ const requiredAliases = [
 ];
 
 for (const source of requiredAliases) {
-  const redirectBlock = `[[redirects]]
-  from = "${source}"
-  to = "${onDomainContactPath}"
-  status = 301
-  force = true`;
-  if (!netlify.includes(redirectBlock)) {
-    throw new Error(`netlify.toml: ${source} must return HTTP 301 to ${onDomainContactPath}`);
-  }
   const cfRule = new RegExp(
     `^${source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+/contact/\\s+301$`,
     'm'
@@ -53,7 +41,6 @@ for (const source of requiredAliases) {
 }
 
 for (const [label, contents] of [
-  ['netlify.toml', netlify],
   ['public/_redirects', cfRedirects],
   ['functions/_middleware.ts', cfMiddleware],
 ]) {

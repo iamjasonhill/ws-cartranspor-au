@@ -91,6 +91,29 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     return redirectWithOptionalNoindex(apexUrl.toString(), 301, isPagesDev);
   }
 
+  // Serve /robots.txt unconditionally (no ETag / Last-Modified) on custom domains so
+  // Cloudflare's edge cache cannot pin stale response headers (such as an older HSTS
+  // max-age) across 304 Not Modified revalidations when public/_headers changes.
+  if (
+    !isPagesDev &&
+    url.pathname === '/robots.txt' &&
+    (request.method === 'GET' || request.method === 'HEAD')
+  ) {
+    const response = await context.env.ASSETS.fetch(
+      new Request(new URL('/robots.txt', url.origin).toString(), {
+        method: request.method,
+      })
+    );
+    const headers = new Headers(response.headers);
+    headers.delete('etag');
+    headers.delete('last-modified');
+    return new Response(isHead ? null : response.body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  }
+
   const forcedTarget = FORCED_REDIRECTS[url.pathname];
   if (forcedTarget) {
     const location = forcedTarget.startsWith('http')

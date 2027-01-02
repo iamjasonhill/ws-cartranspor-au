@@ -8,10 +8,9 @@ interface PagesContext {
   };
 }
 
-// Mirrors netlify.toml force=true redirects (Cloudflare Pages _redirects does not
+// Enforces force=true redirects (Cloudflare Pages _redirects does not
 // override existing static files).
 const FORCED_REDIRECTS: Record<string, string> = {
-  '/.well-known/ai-plugin.json': 'https://quoting.cartransport.au/.well-known/ai-plugin.json',
   '/quote-capability.json': 'https://quoting.cartransport.au/quote-capability.json',
   '/.well-known/openapi.json': 'https://quoting.cartransport.au/.well-known/openapi.json',
   '/openapi.json': 'https://quoting.cartransport.au/openapi.json',
@@ -130,7 +129,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     );
   }
 
-  // Ported from netlify/edge-functions/markdown-negotiation.js
+  // Markdown content negotiation on / (Vary: Accept)
   if (url.pathname === '/') {
     const accept = (request.headers.get('accept') || '').toLowerCase();
     const response = accept.includes('text/markdown')

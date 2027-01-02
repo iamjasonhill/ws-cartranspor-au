@@ -31,7 +31,6 @@ Quote system: https://quoting.cartransport.au/
 - [Agent skills index](https://cartransport.au/.well-known/agent-skills/index.json): Machine-readable skill discovery index.
 - [OpenAPI alias](https://cartransport.au/openapi.json): Marketing-domain alias for the canonical quote OpenAPI schema.
 - [Quote capability alias](https://cartransport.au/quote-capability.json): Marketing-domain alias for the quote capability manifest.
-- [AI plugin alias](https://cartransport.au/.well-known/ai-plugin.json): Marketing-domain alias for AI plugin compatibility metadata.
 - [Canonical Agent/API guide](https://quoting.cartransport.au/agents): Quote-host source of truth for API usage.
 - [Canonical OpenAPI schema](https://quoting.cartransport.au/openapi.json): Canonical public quote API schema.
 - [Canonical quote capability manifest](https://quoting.cartransport.au/quote-capability.json): Canonical supported operations and quote capabilities.

@@ -12,20 +12,6 @@ export const GET: APIRoute = () => {
     canonicalQuoteHost: 'https://quoting.cartransport.au',
     skills: [
       {
-        id: 'cartransport-au.household_quote',
-        name: 'Household removal quote',
-        type: 'quote_request',
-        description:
-          'Collect a customer-authorised household removal quote request through the official Cartransport quote API.',
-        url: 'https://cartransport.au/.well-known/agent-skills/household-quote/SKILL.md',
-        openApi: 'https://cartransport.au/openapi.json',
-        capabilityManifest: 'https://cartransport.au/quote-capability.json',
-        examples: 'https://cartransport.au/agents/examples/',
-        executionHost: 'https://quoting.cartransport.au',
-        endpoint: 'https://quoting.cartransport.au/api/v1/household-quotes/assistant/submit',
-        consentRequired: true,
-      },
-      {
         id: 'cartransport-au.vehicle_quote',
         name: 'Vehicle transport quote',
         type: 'quote_handoff',

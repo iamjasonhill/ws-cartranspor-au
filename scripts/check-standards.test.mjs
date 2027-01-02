@@ -6,12 +6,10 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import {
   evaluateCloudflareHeadersGuards,
-  evaluateNetlifyHostingGuards,
+  evaluateCloudflareHostingGuards,
   evaluateSecurityHeadersGuard,
   parseCloudflareHeaders,
-  parseNetlifyToml,
   resolveCloudflareHeadersForPath,
-  resolveNetlifyHeadersForPath,
 } from './check-standards.mjs';
 import { loadPinnedStandards } from './lib/standards-loader.mjs';
 
@@ -32,8 +30,8 @@ test('vendored v0.7.3 build hygiene evaluator enforces PAGE-25 and PAGE-26', asy
 
   const cfPath = path.join(process.cwd(), 'public', '_redirects');
   const cfConfig = parseRedirectsFile(fs.readFileSync(cfPath, 'utf8'), cfPath);
-  const netlifyPath = path.join(process.cwd(), 'netlify.toml');
-  const netlifyConfig = parseRedirectsFile(fs.readFileSync(netlifyPath, 'utf8'), netlifyPath);
+  const vercelPath = path.join(process.cwd(), 'vercel.json');
+  const vercelConfig = parseRedirectsFile(fs.readFileSync(vercelPath, 'utf8'), vercelPath);
 
   const clean404 = `<!doctype html><html lang="en-AU"><head><title>Page Not Found | Vehicle Transport Australia</title><meta name="robots" content="noindex, nofollow"></head><body><main><h1>404</h1></main></body></html>`;
   const cleanHome = `<!doctype html><html lang="en-AU"><head><script>s.src="https://www.clarity.ms/tag/zqoratlmyb"</script></head><body></body></html>`;
@@ -50,12 +48,12 @@ test('vendored v0.7.3 build hygiene evaluator enforces PAGE-25 and PAGE-26', asy
   assert.equal(passCf.find((r) => r.id === 'PAGE-25')?.pass, true);
   assert.equal(passCf.find((r) => r.id === 'PAGE-26')?.pass, true);
 
-  const passNetlify = evaluateBuildHygieneChecks({
-    redirectConfig: netlifyConfig,
+  const passVercel = evaluateBuildHygieneChecks({
+    redirectConfig: vercelConfig,
     origin: 'https://cartransport.au',
     maxRedirects: 1024,
   });
-  assert.equal(passNetlify.find((r) => r.id === 'PAGE-26')?.pass, true);
+  assert.equal(passVercel.find((r) => r.id === 'PAGE-26')?.pass, true);
 
   const fail = evaluateBuildHygieneChecks({
     errorHtml: `<!doctype html><html lang="en-AU"><head><html lang="en-AU"><title>Page Not Found | Vehicle Transport Australia</title><meta name="robots" content="noindex, follow"><script src="https://www.clarity.ms/tag/zqoratlmyb"></script><script src="https://www.googletagmanager.com/gtag/js"></script></head><body></body></html>`,
@@ -76,21 +74,21 @@ test('vendored v0.7.3 build hygiene evaluator enforces PAGE-25 and PAGE-26', asy
   assert.equal(fail.find((r) => r.id === 'PAGE-26')?.pass, false);
 });
 
-test('netlify.toml resolves application/linkset+json and rel="api-catalog" for api-catalog endpoints', () => {
-  const raw = fs.readFileSync(path.join(process.cwd(), 'netlify.toml'), 'utf8');
-  const parsed = parseNetlifyToml(raw);
+test('public/_headers resolves application/linkset+json and rel="api-catalog" for api-catalog endpoints', () => {
+  const raw = fs.readFileSync(path.join(process.cwd(), 'public', '_headers'), 'utf8');
+  const parsed = parseCloudflareHeaders(raw);
 
   for (const p of ['/.well-known/api-catalog', '/.well-known/api-catalog.json']) {
-    const headers = resolveNetlifyHeadersForPath(parsed, p);
+    const headers = resolveCloudflareHeadersForPath(parsed, p);
     assert.match(headers['content-type'] || '', /application\/linkset\+json/i);
     assert.match(headers.link || '', /rel="api-catalog"/i);
   }
 
-  const rootHeaders = resolveNetlifyHeadersForPath(parsed, '/');
+  const rootHeaders = resolveCloudflareHeadersForPath(parsed, '/');
   assert.match(rootHeaders.link || '', /rel="api-catalog"/i);
 });
 
-test('negative guard: Netlify hosting check fails if api-catalog Content-Type header is removed', () => {
+test('negative guard: Cloudflare Pages hosting check fails if api-catalog Content-Type or markdown negotiation is removed', () => {
   const tmpDist = fs.mkdtempSync(path.join(os.tmpdir(), 'ct-standards-test-'));
   try {
     const wk = path.join(tmpDist, '.well-known');
@@ -98,50 +96,43 @@ test('negative guard: Netlify hosting check fails if api-catalog Content-Type he
     fs.writeFileSync(path.join(wk, 'api-catalog'), '{"linkset":[]}');
     fs.writeFileSync(path.join(wk, 'api-catalog.json'), '{"linkset":[]}');
 
-    const brokenToml = parseNetlifyToml(`
-[[edge_functions]]
-  path = "/"
-  function = "markdown-negotiation"
-
-[[headers]]
-  for = "/*"
-  [headers.values]
-    Link = "</agents/>; rel=\\"help\\""
+    const brokenBlocks = parseCloudflareHeaders(`
+/*
+  Link: </agents/>; rel="help"
 `);
 
-    const failures = evaluateNetlifyHostingGuards({
-      netlifyConfig: brokenToml,
+    const failures = evaluateCloudflareHostingGuards({
+      cfBlocks: brokenBlocks,
+      middlewareSource: 'export async function onRequest() {}',
       distDir: tmpDist,
     });
-    assert.ok(failures.length >= 3, `Expected multiple failures, got: ${failures.join('; ')}`);
+    assert.ok(failures.length >= 4, `Expected multiple failures, got: ${failures.join('; ')}`);
     assert.ok(
       failures.some((f) => f.includes('application/linkset+json')),
       'Expected missing application/linkset+json failure'
+    );
+    assert.ok(
+      failures.some((f) => f.includes('text/markdown')),
+      'Expected missing text/markdown negotiation failure'
     );
   } finally {
     fs.rmSync(tmpDist, { recursive: true, force: true });
   }
 });
 
-test('netlify.toml and functions/_middleware.ts keep /contact/ on-domain and 301 legacy aliases to it', () => {
-  const netlify = parseNetlifyToml(
-    fs.readFileSync(path.join(process.cwd(), 'netlify.toml'), 'utf8')
-  );
+test('public/_redirects and functions/_middleware.ts keep /contact/ on-domain and 301 legacy aliases to it', () => {
+  const cfRedirects = fs.readFileSync(path.join(process.cwd(), 'public', '_redirects'), 'utf8');
   const mw = fs.readFileSync(path.join(process.cwd(), 'functions/_middleware.ts'), 'utf8');
 
   assert.equal(
-    netlify.redirects.some((r) => r.from === '/contact/'),
+    /^\/contact\/\s+/m.test(cfRedirects),
     false,
-    'netlify.toml must not redirect /contact/'
+    'public/_redirects must not redirect /contact/'
   );
   assert.equal(
-    netlify.redirects.some(
-      (r) =>
-        String(r.from || '').startsWith('/contact') &&
-        String(r.to || '').includes('quoting.cartransport.au/contact')
-    ),
+    cfRedirects.includes('https://quoting.cartransport.au/contact'),
     false,
-    'netlify.toml must not redirect contact routes off-domain'
+    'public/_redirects must not redirect contact routes off-domain'
   );
   assert.equal(
     /['"]\/contact\/['"]\s*:/.test(mw),
@@ -162,13 +153,59 @@ test('netlify.toml and functions/_middleware.ts keep /contact/ on-domain and 301
     '/contact-au',
     '/contact-au/',
   ]) {
-    const rule = netlify.redirects.find((r) => r.from === alias);
-    assert.equal(rule?.to, '/contact/', `netlify.toml ${alias} -> /contact/`);
-    assert.equal(rule?.status, 301, `netlify.toml ${alias} status 301`);
+    const cfRule = new RegExp(
+      `^${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s+/contact/\\s+301$`,
+      'm'
+    );
+    assert.match(cfRedirects, cfRule, `public/_redirects ${alias} -> /contact/ 301`);
+    const mwRule = new RegExp(`'${alias.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}':\\s*'/contact/'`);
+    assert.match(mw, mwRule, `functions/_middleware.ts ${alias} -> /contact/`);
   }
 });
 
-test('CODE-07: public/_headers, netlify.toml, and vercel.json enforce HSTS max-age >= 63072000', () => {
+test('WS3 cleanup: no ai-plugin.json, no netlify.toml, and no household-quote agent skill', () => {
+  assert.equal(
+    fs.existsSync(path.join(process.cwd(), 'netlify.toml')),
+    false,
+    'stale netlify.toml must remain deleted'
+  );
+  for (const rel of [
+    'public/_headers',
+    'public/_redirects',
+    'functions/_middleware.ts',
+    'vercel.json',
+    'src/pages/robots.txt.ts',
+    'src/pages/llms.txt.ts',
+    'src/pages/.well-known/llms.txt.ts',
+    'src/pages/agents.astro',
+    'src/pages/index.md.ts',
+  ]) {
+    const content = fs.readFileSync(path.join(process.cwd(), rel), 'utf8');
+    assert.doesNotMatch(content, /ai-plugin\.json/i, `${rel} must not reference ai-plugin.json`);
+  }
+  assert.equal(
+    fs.existsSync(
+      path.join(process.cwd(), 'src/pages/.well-known/agent-skills/household-quote/SKILL.md.ts')
+    ),
+    false,
+    'household-quote/SKILL.md.ts must remain deleted'
+  );
+  assert.equal(
+    fs.existsSync(
+      path.join(process.cwd(), 'src/pages/.well-known/agent-skills/vehicle-quote/SKILL.md.ts')
+    ),
+    true,
+    'vehicle-quote/SKILL.md.ts must remain intact'
+  );
+  const skillsIndex = fs.readFileSync(
+    path.join(process.cwd(), 'src/pages/.well-known/agent-skills/index.json.ts'),
+    'utf8'
+  );
+  assert.doesNotMatch(skillsIndex, /household[_-]quote/i);
+  assert.match(skillsIndex, /cartransport-au\.vehicle_quote/);
+});
+
+test('CODE-07: public/_headers and vercel.json enforce HSTS max-age >= 63072000', () => {
   const cfBlocks = parseCloudflareHeaders(
     fs.readFileSync(path.join(process.cwd(), 'public', '_headers'), 'utf8')
   );
@@ -181,16 +218,6 @@ test('CODE-07: public/_headers, netlify.toml, and vercel.json enforce HSTS max-a
     assert.match(h['content-type'] || '', /application\/linkset\+json/i);
     assert.match(h.link || '', /rel="api-catalog"/i);
   }
-
-  const netlify = parseNetlifyToml(
-    fs.readFileSync(path.join(process.cwd(), 'netlify.toml'), 'utf8')
-  );
-  const netlifyRoot = resolveNetlifyHeadersForPath(netlify, '/');
-  assert.match(netlifyRoot['strict-transport-security'] || '', /includeSubDomains;\s*preload/i);
-  assert.deepEqual(
-    evaluateSecurityHeadersGuard({ headers: netlifyRoot, sourceLabel: 'netlify.toml' }),
-    []
-  );
 
   const vercel = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'vercel.json'), 'utf8'));
   const rootBlock = (vercel.headers || []).find((b) => b.source === '/(.*)');

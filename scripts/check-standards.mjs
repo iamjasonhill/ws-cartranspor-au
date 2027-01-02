@@ -15,94 +15,6 @@ const ALLOWED_REFERRER_POLICIES = new Set([
   'no-referrer',
 ]);
 
-/**
- * Lightweight TOML parser for netlify.toml [[headers]], [[redirects]], and [[edge_functions]].
- */
-export function parseNetlifyToml(tomlText) {
-  const headers = [];
-  const redirects = [];
-  const edgeFunctions = [];
-
-  let section = null;
-  let current = null;
-
-  for (const rawLine of String(tomlText || '').split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-
-    if (line === '[[headers]]') {
-      current = { for: '', values: {} };
-      headers.push(current);
-      section = 'headers';
-      continue;
-    }
-    if (line === '[headers.values]') {
-      section = 'headers.values';
-      continue;
-    }
-    if (line === '[[redirects]]') {
-      current = {};
-      redirects.push(current);
-      section = 'redirects';
-      continue;
-    }
-    if (line === '[[edge_functions]]') {
-      current = {};
-      edgeFunctions.push(current);
-      section = 'edge_functions';
-      continue;
-    }
-    if (line.startsWith('[')) {
-      section = null;
-      current = null;
-      continue;
-    }
-
-    const eqIdx = line.indexOf('=');
-    if (eqIdx === -1 || !current) continue;
-    const key = line.slice(0, eqIdx).trim();
-    let val = line.slice(eqIdx + 1).trim();
-
-    if (val.startsWith('"') && val.endsWith('"')) {
-      try {
-        val = JSON.parse(val);
-      } catch {
-        val = val.slice(1, -1);
-      }
-    } else if (val === 'true') {
-      val = true;
-    } else if (val === 'false') {
-      val = false;
-    } else if (/^\d+$/.test(val)) {
-      val = Number(val);
-    }
-
-    if (section === 'headers.values') {
-      current.values[key] = val;
-    } else {
-      current[key] = val;
-    }
-  }
-
-  return { headers, redirects, edgeFunctions };
-}
-
-export function resolveNetlifyHeadersForPath(netlifyConfig, requestPath) {
-  const resolved = {};
-  for (const block of netlifyConfig.headers || []) {
-    const pattern = String(block.for || '');
-    const matches =
-      pattern === '/*' ||
-      pattern === requestPath ||
-      (pattern.endsWith('/*') && requestPath.startsWith(pattern.slice(0, -1)));
-    if (!matches) continue;
-    for (const [k, v] of Object.entries(block.values || {})) {
-      resolved[k.toLowerCase()] = String(v);
-    }
-  }
-  return resolved;
-}
-
 export function parseCloudflareHeaders(headersText) {
   const blocks = [];
   let current = null;
@@ -293,7 +205,7 @@ export function evaluateCloudflareHeadersGuards({ cfBlocks, distDir } = {}) {
   return failures;
 }
 
-export function evaluateNetlifyHostingGuards({ netlifyConfig, distDir }) {
+export function evaluateCloudflareHostingGuards({ cfBlocks, middlewareSource, distDir }) {
   const failures = [];
 
   for (const catalogPath of ['/.well-known/api-catalog', '/.well-known/api-catalog.json']) {
@@ -303,29 +215,34 @@ export function evaluateNetlifyHostingGuards({ netlifyConfig, distDir }) {
       continue;
     }
 
-    const headers = resolveNetlifyHeadersForPath(netlifyConfig, catalogPath);
+    const headers = resolveCloudflareHeadersForPath(cfBlocks, catalogPath);
     const ct = (headers['content-type'] || '').toLowerCase();
     if (!ct.includes('application/linkset+json')) {
       failures.push(
-        `netlify.toml missing Content-Type application/linkset+json for ${catalogPath} (got "${headers['content-type'] || '(missing)'}")`
+        `public/_headers missing Content-Type application/linkset+json for ${catalogPath} (got "${headers['content-type'] || '(missing)'}")`
       );
     }
     const link = headers.link || '';
     if (!/rel="api-catalog"/i.test(link)) {
-      failures.push(`netlify.toml missing RFC 9727 Link rel="api-catalog" on ${catalogPath}`);
+      failures.push(`public/_headers missing RFC 9727 Link rel="api-catalog" on ${catalogPath}`);
     }
   }
 
-  const rootHeaders = resolveNetlifyHeadersForPath(netlifyConfig, '/');
+  const rootHeaders = resolveCloudflareHeadersForPath(cfBlocks, '/');
   if (!/rel="api-catalog"/i.test(rootHeaders.link || '')) {
-    failures.push('netlify.toml missing RFC 9727 Link rel="api-catalog" in /* headers');
+    failures.push('public/_headers missing RFC 9727 Link rel="api-catalog" in /* headers');
   }
 
-  const hasMdEdge = (netlifyConfig.edgeFunctions || []).some(
-    (fn) => fn.path === '/' && fn.function === 'markdown-negotiation'
-  );
-  if (!hasMdEdge) {
-    failures.push('netlify.toml missing markdown-negotiation edge function on path="/"');
+  const mw = String(middlewareSource || '');
+  const hasMdNegotiation =
+    mw.includes("url.pathname === '/'") &&
+    mw.includes('text/markdown') &&
+    mw.includes('/index.md') &&
+    mw.includes('ensureVaryAccept');
+  if (!hasMdNegotiation) {
+    failures.push(
+      'functions/_middleware.ts missing text/markdown negotiation with Vary: Accept on path="/"'
+    );
   }
 
   return failures;
@@ -370,18 +287,22 @@ function resolveStaticFile(distDir, pathname) {
 
 export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
   const distDir = path.join(rootDir, 'dist');
-  const netlifyTomlPath = path.join(rootDir, 'netlify.toml');
   const cfHeadersPath = path.join(rootDir, 'public', '_headers');
+  const cfRedirectsPath = path.join(rootDir, 'public', '_redirects');
+  const cfMiddlewarePath = path.join(rootDir, 'functions', '_middleware.ts');
   const vercelJsonPath = path.join(rootDir, 'vercel.json');
 
   if (!fs.existsSync(distDir)) {
     throw new Error(`Missing build output at ${distDir}. Run astro build first.`);
   }
-  if (!fs.existsSync(netlifyTomlPath)) {
-    throw new Error(`Missing netlify.toml at ${netlifyTomlPath}`);
-  }
   if (!fs.existsSync(cfHeadersPath)) {
     throw new Error(`Missing public/_headers at ${cfHeadersPath}`);
+  }
+  if (!fs.existsSync(cfRedirectsPath)) {
+    throw new Error(`Missing public/_redirects at ${cfRedirectsPath}`);
+  }
+  if (!fs.existsSync(cfMiddlewarePath)) {
+    throw new Error(`Missing functions/_middleware.ts at ${cfMiddlewarePath}`);
   }
 
   const { pin, pageCheckPath, siteCrawlCheckPath, buildHygieneCheckPath, agentCheckPath } =
@@ -398,7 +319,9 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
   );
   const { evaluateAgentChecks } = await import(pathToFileURL(agentCheckPath).href);
 
-  const netlifyConfig = parseNetlifyToml(fs.readFileSync(netlifyTomlPath, 'utf8'));
+  const cfBlocks = parseCloudflareHeaders(fs.readFileSync(cfHeadersPath, 'utf8'));
+  const cfRedirects = parseRedirectsFile(fs.readFileSync(cfRedirectsPath, 'utf8'), cfRedirectsPath);
+  const middlewareSource = fs.readFileSync(cfMiddlewarePath, 'utf8');
   const target = pin.target || 'astro-fleet';
   const originHost = new URL(ORIGIN).hostname;
 
@@ -424,7 +347,7 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
     }
 
     const html = fs.readFileSync(filePath, 'utf8');
-    const headers = resolveNetlifyHeadersForPath(netlifyConfig, pathname);
+    const headers = resolveCloudflareHeadersForPath(cfBlocks, pathname);
     const checks = evaluatePageChecks({ html, headers, targetUrl: urlStr, target });
     for (const c of checks) {
       if (!c.pass) {
@@ -444,10 +367,10 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
     });
   }
 
-  // Probe any internal links outside the sitemap against dist/ and netlify.toml redirects
+  // Probe any internal links outside the sitemap against dist/ and public/_redirects
   const checkedSet = new Set(allUrls);
   const redirectMap = new Map(
-    (netlifyConfig.redirects || []).map((r) => [String(r.from || ''), r])
+    (cfRedirects.redirects || []).map((r) => [String(r.source || ''), r])
   );
   const extraLinks = [];
   const probedExtra = new Set();
@@ -471,11 +394,11 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
         const rule = redirectMap.get(pathname);
         extraLinks.push({
           url: linkUrl,
-          finalUrl: String(rule.to || linkUrl),
+          finalUrl: String(rule.destination || linkUrl),
           status: 'checked',
           httpStatus: 200,
           redirectHops: 1,
-          redirectChain: [{ status: rule.status || 301, location: rule.to }],
+          redirectChain: [{ status: rule.statusCode || 301, location: rule.destination }],
         });
       } else {
         extraLinks.push({
@@ -503,13 +426,13 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
     target,
   });
 
-  // Layer 3 (3-agent-first) against built dist/ + netlify.toml headers
+  // Layer 3 (3-agent-first) against built dist/ + public/_headers
   const readBuiltResponse = (pathname, fallbackContentType = '') => {
     const filePath = resolveStaticFile(distDir, pathname);
     if (!filePath) {
       return { status: 404, ok: false, headers: { 'content-type': 'text/html' }, text: '' };
     }
-    const headers = resolveNetlifyHeadersForPath(netlifyConfig, pathname);
+    const headers = resolveCloudflareHeadersForPath(cfBlocks, pathname);
     if (!headers['content-type'] && fallbackContentType) {
       headers['content-type'] = fallbackContentType;
     }
@@ -522,7 +445,7 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
   };
 
   const markdownResp = readBuiltResponse('/index.md', 'text/markdown; charset=utf-8');
-  const rootHeaders = resolveNetlifyHeadersForPath(netlifyConfig, '/');
+  const rootHeaders = resolveCloudflareHeadersForPath(cfBlocks, '/');
   markdownResp.headers = {
     ...rootHeaders,
     ...markdownResp.headers,
@@ -539,18 +462,17 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
     target,
   });
 
-  const hostingFailures = evaluateNetlifyHostingGuards({ netlifyConfig, distDir });
-  const cfBlocks = parseCloudflareHeaders(fs.readFileSync(cfHeadersPath, 'utf8'));
-  const codeSecurityFailures = [
-    ...evaluateCloudflareHeadersGuards({ cfBlocks, distDir }),
-    ...evaluateSecurityHeadersGuard({
-      headers: resolveNetlifyHeadersForPath(netlifyConfig, '/'),
-      sourceLabel: 'netlify.toml',
-    }),
-  ];
+  const hostingFailures = evaluateCloudflareHostingGuards({
+    cfBlocks,
+    middlewareSource,
+    distDir,
+  });
+  const codeSecurityFailures = [...evaluateCloudflareHeadersGuards({ cfBlocks, distDir })];
 
+  let vercelP26 = null;
   if (fs.existsSync(vercelJsonPath)) {
-    const vercelConfig = JSON.parse(fs.readFileSync(vercelJsonPath, 'utf8'));
+    const vercelRaw = fs.readFileSync(vercelJsonPath, 'utf8');
+    const vercelConfig = JSON.parse(vercelRaw);
     const rootBlock = (vercelConfig.headers || []).find((b) => b.source === '/(.*)');
     if (rootBlock) {
       const vercelHeaders = {};
@@ -564,20 +486,18 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
         })
       );
     }
+    const vercelRedirects = parseRedirectsFile(vercelRaw, vercelJsonPath);
+    [, vercelP26] = evaluateBuildHygieneChecks({
+      redirectConfig: vercelRedirects,
+      origin: ORIGIN,
+      maxRedirects: 1024,
+    });
   }
 
-  const cfRedirectsPath = path.join(rootDir, 'public', '_redirects');
   const errorFilePath = path.join(distDir, '404.html');
   const homeFilePath = path.join(distDir, 'index.html');
   const errorHtml = fs.existsSync(errorFilePath) ? fs.readFileSync(errorFilePath, 'utf8') : '';
   const homeHtml = fs.existsSync(homeFilePath) ? fs.readFileSync(homeFilePath, 'utf8') : '';
-  const cfRedirects = fs.existsSync(cfRedirectsPath)
-    ? parseRedirectsFile(fs.readFileSync(cfRedirectsPath, 'utf8'), cfRedirectsPath)
-    : null;
-  const netlifyRedirects = parseRedirectsFile(
-    fs.readFileSync(netlifyTomlPath, 'utf8'),
-    netlifyTomlPath
-  );
 
   const buildHygieneChecks = evaluateBuildHygieneChecks({
     errorHtml,
@@ -588,19 +508,14 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
     origin: ORIGIN,
     maxRedirects: 2100,
   });
-  const [, netlifyP26] = evaluateBuildHygieneChecks({
-    redirectConfig: netlifyRedirects,
-    origin: ORIGIN,
-    maxRedirects: 1024,
-  });
   const buildHygieneFailures = [];
   for (const bh of buildHygieneChecks) {
     if (bh.status === 'unchecked' || !bh.pass) {
       buildHygieneFailures.push(`${bh.id} (primary): ${bh.detail}`);
     }
   }
-  if (netlifyP26.status === 'unchecked' || !netlifyP26.pass) {
-    buildHygieneFailures.push(`PAGE-26 (netlify.toml): ${netlifyP26.detail}`);
+  if (vercelP26 && (vercelP26.status === 'unchecked' || !vercelP26.pass)) {
+    buildHygieneFailures.push(`PAGE-26 (vercel.json): ${vercelP26.detail}`);
   }
 
   const crawlFailures = crawlResults.filter((r) => !r.pass);
@@ -613,7 +528,7 @@ export async function runStandardsGate({ rootDir = defaultRootDir } = {}) {
     crawlResults,
     crawlFailures,
     buildHygieneChecks,
-    netlifyP26,
+    vercelP26,
     buildHygieneFailures,
     agentResults,
     agentFailures,
@@ -656,13 +571,15 @@ async function main() {
     const badge = r.status === 'unchecked' ? 'UNCHECKED' : r.pass ? 'PASS' : 'FAIL';
     console.log(`    [${badge}] ${r.id}: ${r.detail}`);
   }
-  const netlifyBadge =
-    result.netlifyP26.status === 'unchecked'
-      ? 'UNCHECKED'
-      : result.netlifyP26.pass
-        ? 'PASS'
-        : 'FAIL';
-  console.log(`    [${netlifyBadge}] PAGE-26 (netlify.toml): ${result.netlifyP26.detail}`);
+  if (result.vercelP26) {
+    const vercelBadge =
+      result.vercelP26.status === 'unchecked'
+        ? 'UNCHECKED'
+        : result.vercelP26.pass
+          ? 'PASS'
+          : 'FAIL';
+    console.log(`    [${vercelBadge}] PAGE-26 (vercel.json): ${result.vercelP26.detail}`);
+  }
 
   console.log(
     `  Layer 3 (3-agent-first): ${result.agentResults.length - result.agentFailures.length}/${result.agentResults.length} passed`
@@ -672,12 +589,12 @@ async function main() {
   }
 
   if (result.hostingFailures.length > 0) {
-    console.error(`  Netlify hosting guards: ${result.hostingFailures.length} failure(s)`);
+    console.error(`  Cloudflare Pages hosting guards: ${result.hostingFailures.length} failure(s)`);
     for (const msg of result.hostingFailures) {
-      console.error(`    [FAIL] NETLIFY: ${msg}`);
+      console.error(`    [FAIL] CF-PAGES: ${msg}`);
     }
   } else {
-    console.log('  Netlify hosting guards: PASS');
+    console.log('  Cloudflare Pages hosting guards: PASS');
   }
 
   if (result.codeSecurityFailures.length > 0) {

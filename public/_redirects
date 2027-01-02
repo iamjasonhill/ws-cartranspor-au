@@ -1,7 +1,6 @@
-# Ported faithfully from netlify.toml (16 redirect rules) for Cloudflare Pages.
+# Cloudflare Pages redirect rules (15 rules).
 # Canonical contact page is served from dist/contact/index.html; legacy contact
 # aliases 301 to /contact/. functions/_middleware.ts enforces all force=true rules.
-/.well-known/ai-plugin.json https://quoting.cartransport.au/.well-known/ai-plugin.json 301
 /quote-capability.json https://quoting.cartransport.au/quote-capability.json 301
 /.well-known/openapi.json https://quoting.cartransport.au/.well-known/openapi.json 301
 /openapi.json https://quoting.cartransport.au/openapi.json 301
